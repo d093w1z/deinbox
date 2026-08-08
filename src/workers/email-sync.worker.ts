@@ -68,8 +68,8 @@ async function start() {
         } catch (error) {
             if (error instanceof SyncCancelledError) {
                 // Already reflected in sync_jobs/users by /api/sync/cancel
-                // — just make sure Bull doesn't auto-retry a job the user
-                // deliberately stopped (defaultJobOptions.attempts: 3).
+                // — just make sure Bull never retries a job the user
+                // deliberately stopped.
                 console.log(
                     `[sync ${syncJobId}] cancelled by user after ${Date.now() - startedAt}ms`,
                 );
