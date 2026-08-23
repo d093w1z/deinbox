@@ -88,6 +88,42 @@ describe('AICategorizerService.generateCleanupSuggestions', () => {
         expect(deleteSuggestion).toBeUndefined();
     });
 
+    it('never suggests deleting ordinary conversations', () => {
+        const lastYear = new Date();
+        lastYear.setFullYear(lastYear.getFullYear() - 1);
+
+        const emails = [
+            'Re: lunch on Sunday',
+            'RE: urgent, are you free?',
+            'Fw: tenancy contract',
+            'Fwd: sale deed, special offer',
+            'Your software: licence key',
+            'Congratulations on the new job',
+            'Job offer',
+        ].map((subject) => makeEmail({ subject, date: lastYear }));
+
+        const deletions = ai
+            .generateCleanupSuggestions(emails)
+            .filter((s) => s.action === 'delete');
+        expect(deletions).toEqual([]);
+
+        const promotional = ai
+            .getSmartFilters(emails)
+            .find((f) => f.name === 'Promotional Emails');
+        expect(promotional?.messageIds).toEqual([]);
+    });
+
+    it('still suggests deleting obvious spam', () => {
+        const spam = makeEmail({
+            subject: 'Congratulations! You are a lottery winner',
+            snippet: 'Act now to claim your prize',
+        });
+        const suggestion = ai
+            .generateCleanupSuggestions([spam])
+            .find((s) => s.impact.category === 'spam');
+        expect(suggestion?.messageIds).toEqual([spam.id]);
+    });
+
     it('suggests unsubscribing from a newsletter sender with 10+ emails', () => {
         const emails = Array.from({ length: 10 }, () =>
             makeEmail({
