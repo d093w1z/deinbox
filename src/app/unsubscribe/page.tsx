@@ -102,13 +102,12 @@ export default function UnsubscribePage() {
     }, [status]);
 
     const handleUnsubscribe = async (item: UnsubscribeInfo) => {
-        if (!item.unsubscribeUrl) return;
         setStates((s) => ({ ...s, [item.messageId]: 'pending' }));
         try {
             const res = await fetch('/api/gmail/unsubscribe', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ url: item.unsubscribeUrl }),
+                body: JSON.stringify({ messageId: item.messageId }),
             });
             setStates((s) => ({
                 ...s,
@@ -208,7 +207,7 @@ export default function UnsubscribePage() {
                                                         <IconCircleCheckFilled className='size-4' />
                                                         Unsubscribed
                                                     </span>
-                                                ) : item.unsubscribeUrl ? (
+                                                ) : item.oneClick ? (
                                                     <Button
                                                         size='sm'
                                                         variant={
@@ -234,6 +233,17 @@ export default function UnsubscribePage() {
                                                             'Unsubscribe'
                                                         )}
                                                     </Button>
+                                                ) : item.unsubscribeUrl ? (
+                                                    <a
+                                                        href={
+                                                            item.unsubscribeUrl
+                                                        }
+                                                        target='_blank'
+                                                        rel='noopener noreferrer'
+                                                        className='text-primary text-sm underline-offset-4 hover:underline'
+                                                    >
+                                                        Open unsubscribe page
+                                                    </a>
                                                 ) : item.unsubscribeEmail ? (
                                                     <a
                                                         href={`mailto:${item.unsubscribeEmail}`}

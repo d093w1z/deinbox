@@ -8,6 +8,7 @@ import type { Email } from '@/types/EmailSchema';
 import type { EmailStats } from '@/types/EmailStats';
 import type { UnsubscribeInfo } from '@/types/UnsubscribeInfo';
 import { mapGmailError } from './gmail-error';
+import { parseUnsubscribeHeaders } from './unsubscribe';
 
 // Gmail's batchModify caps a single call at 1000 message ids.
 const BATCH_LIMIT = 1000;
@@ -296,26 +297,19 @@ class GmailService {
 
             for (const fullMessage of fullMessages) {
                 const headers = fullMessage.data.payload?.headers || [];
-                const unsubscribeHeader = headers.find(
-                    (h: gmail_v1.Schema$MessagePartHeader) =>
-                        h.name!.toLowerCase() === 'list-unsubscribe',
-                );
+                const { unsubscribeUrl, unsubscribeEmail, oneClick } =
+                    parseUnsubscribeHeaders(headers);
 
-                if (unsubscribeHeader) {
-                    const unsubscribeValue = unsubscribeHeader.value;
-                    const urlMatch =
-                        unsubscribeValue!.match(/<(https?:\/\/[^>]+)>/);
-                    const emailMatch =
-                        unsubscribeValue!.match(/<mailto:([^>]+)>/);
+                if (unsubscribeUrl || unsubscribeEmail) {
                     const fromHeader = headers.find(
-                        (h: gmail_v1.Schema$MessagePartHeader) =>
-                            h.name!.toLowerCase() === 'from',
+                        (h) => h.name?.toLowerCase() === 'from',
                     );
 
                     unsubscribeInfo.push({
                         messageId: fullMessage.data.id!,
-                        unsubscribeUrl: urlMatch?.[1],
-                        unsubscribeEmail: emailMatch?.[1],
+                        unsubscribeUrl,
+                        unsubscribeEmail,
+                        oneClick,
                         sender: this.extractEmail(fromHeader?.value ?? ''),
                     });
                 }
@@ -327,7 +321,26 @@ class GmailService {
             return unsubscribeInfo;
         } catch (error) {
             console.error('Error getting unsubscribe info:', error);
-            throw new Error('Failed to get unsubscribe information');
+            mapGmailError(error);
+        }
+    }
+
+    async getOneClickUnsubscribeUrl(
+        messageId: string,
+    ): Promise<string | undefined> {
+        try {
+            const { data } = await this.gmail.users.messages.get({
+                userId: 'me',
+                id: messageId,
+                format: 'metadata',
+                metadataHeaders: ['List-Unsubscribe', 'List-Unsubscribe-Post'],
+            });
+            const { unsubscribeUrl, oneClick } = parseUnsubscribeHeaders(
+                data.payload?.headers ?? [],
+            );
+            return oneClick ? unsubscribeUrl : undefined;
+        } catch (error) {
+            mapGmailError(error);
         }
     }
 
