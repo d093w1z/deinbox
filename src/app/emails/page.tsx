@@ -163,7 +163,6 @@ export default function EmailsPage() {
     // Any filter/search change invalidates the current page.
     useEffect(() => {
         setPagination((p) => ({ ...p, pageIndex: 0 }));
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [category, q, gmailLabel, sender, ids]);
 
     // Independent, unfiltered, one-time check so a filter combo that
@@ -334,7 +333,10 @@ export default function EmailsPage() {
                     data={emails}
                     showCategoryTabs={false}
                     manualPagination
-                    pageCount={Math.max(1, Math.ceil(total / pagination.pageSize))}
+                    pageCount={Math.max(
+                        1,
+                        Math.ceil(total / pagination.pageSize),
+                    )}
                     pagination={pagination}
                     onPaginationChange={setPagination}
                     manualSorting

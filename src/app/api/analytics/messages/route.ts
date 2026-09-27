@@ -52,8 +52,7 @@ export async function GET(req: NextRequest) {
     const page = Math.max(Number(searchParams.get('page') ?? '1') || 1, 1);
     const sortColumn =
         SORTABLE_COLUMNS[searchParams.get('sort') ?? ''] ?? 'date';
-    const sortDir =
-        searchParams.get('dir') === 'asc' ? 'ASC' : 'DESC';
+    const sortDir = searchParams.get('dir') === 'asc' ? 'ASC' : 'DESC';
 
     const parsed = q ? parseSearchQuery(q) : null;
 

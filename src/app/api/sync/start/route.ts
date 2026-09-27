@@ -17,10 +17,9 @@ export async function POST(_req: NextRequest) {
             id: string;
             sync_status: string;
             history_id: string | null;
-        }>(
-            'SELECT id, sync_status, history_id FROM users WHERE email = $1',
-            [session.user.email],
-        );
+        }>('SELECT id, sync_status, history_id FROM users WHERE email = $1', [
+            session.user.email,
+        ]);
 
         if (!userResult.rows[0]) {
             return NextResponse.json(
