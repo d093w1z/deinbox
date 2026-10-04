@@ -39,7 +39,7 @@ export function LoginForm({
                                     type='button'
                                     variant='outline'
                                     className='w-full'
-                                    onClick={() => signIn('google')}
+                                    onClick={() => void signIn('google')}
                                 >
                                     <svg
                                         xmlns='http://www.w3.org/2000/svg'
@@ -57,11 +57,6 @@ export function LoginForm({
                     </form>
                 </CardContent>
             </Card>
-            <div className='text-muted-foreground *:[a]:hover:text-primary text-center text-xs text-balance *:[a]:underline *:[a]:underline-offset-4'>
-                By clicking continue, you agree to our{' '}
-                <a href='#'>Terms of Service</a> and{' '}
-                <a href='#'>Privacy Policy</a>.
-            </div>
         </div>
     );
 }

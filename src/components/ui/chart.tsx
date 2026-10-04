@@ -186,8 +186,8 @@ function ChartTooltipContent({
                         item,
                         key,
                     );
-                    const indicatorColor =
-                        color || item.payload.fill || item.color;
+                    const { fill } = item.payload as { fill?: string };
+                    const indicatorColor = color || fill || item.color;
 
                     return (
                         <div
@@ -205,7 +205,7 @@ function ChartTooltipContent({
                                     item.name,
                                     item,
                                     index,
-                                    item.payload,
+                                    item.payload as typeof payload,
                                 )
                             ) : (
                                 <>
@@ -300,7 +300,7 @@ function ChartLegendContent({
             )}
         >
             {payload.map((item) => {
-                const key = `${nameKey || item.dataKey || 'value'}`;
+                const key = nameKey || item.dataKey?.toString() || 'value';
                 const itemConfig = getPayloadConfigFromPayload(
                     config,
                     item,
@@ -309,7 +309,7 @@ function ChartLegendContent({
 
                 return (
                     <div
-                        key={item.value}
+                        key={key}
                         className={cn(
                             '[&>svg]:text-muted-foreground flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3',
                         )}
@@ -355,15 +355,13 @@ function getPayloadConfigFromPayload(
         key in payload &&
         typeof payload[key as keyof typeof payload] === 'string'
     ) {
-        configLabelKey = payload[key as keyof typeof payload] as string;
+        configLabelKey = payload[key as keyof typeof payload];
     } else if (
         payloadPayload &&
         key in payloadPayload &&
         typeof payloadPayload[key as keyof typeof payloadPayload] === 'string'
     ) {
-        configLabelKey = payloadPayload[
-            key as keyof typeof payloadPayload
-        ] as string;
+        configLabelKey = payloadPayload[key as keyof typeof payloadPayload];
     }
 
     return configLabelKey in config ? config[configLabelKey] : config[key];

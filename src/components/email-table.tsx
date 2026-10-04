@@ -450,7 +450,11 @@ export function EmailTable({
     );
 
     const columns = React.useMemo(
-        () => buildColumns(handleDelete, handleArchive),
+        () =>
+            buildColumns(
+                (id) => void handleDelete(id),
+                (id) => void handleArchive(id),
+            ),
         [handleDelete, handleArchive],
     );
 
@@ -579,7 +583,7 @@ export function EmailTable({
                                 variant='outline'
                                 size='sm'
                                 disabled={isBusy}
-                                onClick={handleBulkArchive}
+                                onClick={() => void handleBulkArchive()}
                             >
                                 <IconArchive className='mr-1 size-4' />
                                 Archive ({selectedIds.length})
@@ -588,7 +592,7 @@ export function EmailTable({
                                 variant='destructive'
                                 size='sm'
                                 disabled={isBusy}
-                                onClick={handleBulkDelete}
+                                onClick={() => void handleBulkDelete()}
                             >
                                 <IconTrash className='mr-1 size-4' />
                                 Delete ({selectedIds.length})

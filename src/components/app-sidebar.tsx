@@ -2,7 +2,6 @@
 
 import * as React from 'react';
 import {
-    BookOpen,
     FolderSync,
     Frame,
     Inbox,
@@ -113,7 +112,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         if (status === 'authenticated' && !session.user?.image) {
             fetch('/api/user/avatar')
                 .then((res) => res.json())
-                .then((data) => {
+                .then((data: { image?: string }) => {
                     if (data.image) {
                         setAvatarUrl(data.image);
                     }
