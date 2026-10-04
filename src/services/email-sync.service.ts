@@ -64,6 +64,12 @@ function summarizeError(error: unknown): string {
     return String(error);
 }
 
+interface SyncUser {
+    access_token_encrypted: string;
+    refresh_token_encrypted: string | null;
+    history_id: string | null;
+}
+
 export class EmailSyncService {
     private batchSize = 500; // Process in batches
     private concurrency = 5; // Parallel API requests
@@ -130,16 +136,16 @@ export class EmailSyncService {
     async performFullSync(userId: string, jobId: string): Promise<void> {
         let statusAlreadyFinalized = false;
         try {
-            const user = await db.query('SELECT * FROM users WHERE id = $1', [
-                userId,
-            ]);
+            const user = await db.query<SyncUser>(
+                'SELECT * FROM users WHERE id = $1',
+                [userId],
+            );
 
             if (!user.rows[0]) {
                 throw new Error('User not found');
             }
 
-            const refreshTokenEncrypted: string | null =
-                user.rows[0].refresh_token_encrypted ?? null;
+            const refreshTokenEncrypted = user.rows[0].refresh_token_encrypted;
 
             const gmail = new GmailService(
                 decrypt(user.rows[0].access_token_encrypted),
@@ -291,17 +297,17 @@ export class EmailSyncService {
     async performIncrementalSync(userId: string, jobId: string): Promise<void> {
         let statusAlreadyFinalized = false;
         try {
-            const user = await db.query('SELECT * FROM users WHERE id = $1', [
-                userId,
-            ]);
+            const user = await db.query<SyncUser>(
+                'SELECT * FROM users WHERE id = $1',
+                [userId],
+            );
 
             if (!user.rows[0] || !user.rows[0].history_id) {
                 // No history ID, perform full sync instead
                 return this.performFullSync(userId, jobId);
             }
 
-            const refreshTokenEncrypted: string | null =
-                user.rows[0].refresh_token_encrypted ?? null;
+            const refreshTokenEncrypted = user.rows[0].refresh_token_encrypted;
 
             const gmail = new GmailService(
                 decrypt(user.rows[0].access_token_encrypted),
@@ -565,7 +571,7 @@ export class EmailSyncService {
 
             const getHeader = (name: string) =>
                 headers.find(
-                    (h: any) => h.name?.toLowerCase() === name.toLowerCase(),
+                    (h) => h.name?.toLowerCase() === name.toLowerCase(),
                 )?.value || '';
 
             const labels = message.labelIds || [];
@@ -708,7 +714,9 @@ export class EmailSyncService {
         return match ? match[1].replace(/"/g, '').trim() : '';
     }
 
-    private extractImportantHeaders(headers: any[]): Record<string, string> {
+    private extractImportantHeaders(
+        headers: gmail_v1.Schema$MessagePartHeader[],
+    ): Record<string, string> {
         const important = [
             'list-unsubscribe',
             'list-id',
@@ -718,8 +726,8 @@ export class EmailSyncService {
         const result: Record<string, string> = {};
 
         headers.forEach((h) => {
-            if (important.includes(h.name?.toLowerCase())) {
-                result[h.name!] = h.value!;
+            if (h.name && important.includes(h.name.toLowerCase())) {
+                result[h.name] = h.value ?? '';
             }
         });
 
@@ -727,15 +735,15 @@ export class EmailSyncService {
     }
 
     private async storeAttachments(
-        userId: string,
-        message: gmail_v1.Schema$Message,
+        _userId: string,
+        _message: gmail_v1.Schema$Message,
     ): Promise<void> {
         // Implementation for storing attachment metadata
     }
 
     private async updateMessageLabels(
-        userId: string,
-        change: any,
+        _userId: string,
+        _change: gmail_v1.Schema$History,
     ): Promise<void> {
         // Implementation for updating message labels
     }

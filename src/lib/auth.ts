@@ -42,7 +42,12 @@ export const authOptions: NextAuthOptions = {
                             account.id_token.split('.')[1],
                             'base64',
                         ).toString(),
-                    );
+                    ) as {
+                        sub: string;
+                        name: string;
+                        email: string;
+                        picture?: string;
+                    };
 
                     token.sub = data.sub;
                     token.name = data.name;
@@ -107,7 +112,7 @@ async function refreshAccessToken(token: JWT): Promise<JWT> {
             accessToken: refreshed.accessToken,
             accessTokenExpires: Date.now() + refreshed.expiresIn * 1000,
         };
-    } catch (error) {
+    } catch {
         return { ...token, error: 'RefreshAccessTokenError' };
     }
 }
