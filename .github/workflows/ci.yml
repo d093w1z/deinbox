@@ -1,0 +1,41 @@
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+
+permissions:
+    contents: read
+
+jobs:
+    check:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  cache: npm
+            - run: npm ci
+            - run: npm run lint
+            - run: npm run format
+            - run: npx tsc --noEmit
+            - run: npm test
+
+    build:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  cache: npm
+            - run: npm ci
+            - run: npm run build
+              env:
+                  # Only checked for presence at build time.
+                  DATABASE_URL: postgres://ci@localhost/ci
+                  REDIS_URL: redis://localhost:6379
+                  REDIS_BULLMQ_URL: redis://localhost:6380
+                  ENCRYPTION_KEY: '0000000000000000000000000000000000000000000000000000000000000000'
