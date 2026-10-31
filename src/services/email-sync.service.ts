@@ -161,7 +161,9 @@ export class EmailSyncService {
             await updateJobStatus(jobId, 'processing', 0, 0);
 
             // Get total count first
-            const profile = await gmail.getProfile();
+            const { data: profile } = await gmail.client.users.getProfile({
+                userId: 'me',
+            });
             const totalMessages = profile.messagesTotal || 0;
             // Checkpoint captured *before* listing/fetching begins, so the
             // next incremental sync's history.list call also picks up any

@@ -48,25 +48,6 @@ class GmailService {
         return `gmail:${this.userId}:${prefix}:${parts.join(':')}`;
     }
 
-    async getProfile(): Promise<gmail_v1.Schema$Profile> {
-        const cacheKey = this.getCacheKey('profile');
-
-        try {
-            const cached = await this.cache.get(cacheKey);
-            if (cached) return cached;
-
-            const response = await this.gmail.users.getProfile({
-                userId: 'me',
-            });
-            await this.cache.set(cacheKey, response.data, 3600);
-
-            return response.data;
-        } catch (error) {
-            console.error('Gmail profile error:', error);
-            mapGmailError(error);
-        }
-    }
-
     // Our OAuth scope is gmail.modify, not the full-account
     // https://mail.google.com/ scope, so we can't call messages.delete
     // (permanent delete) — batchModify into TRASH is the closest

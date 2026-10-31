@@ -12,6 +12,7 @@
         "format": "prettier --check './**/*.{js,jsx,ts,tsx,css,md,json}' --config ./.prettierrc",
         "format:fix": "prettier --write './**/*.{js,jsx,ts,tsx,css,md,json}' --config ./.prettierrc",
         "test": "vitest run",
+        "test:int": "vitest run --config vitest.int.config.ts",
         "test:watch": "vitest",
         "worker": "tsx src/workers/email-sync.worker.ts"
     },
