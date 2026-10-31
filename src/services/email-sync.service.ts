@@ -7,6 +7,12 @@ import { decrypt, encrypt } from '@/lib/encryption';
 import { refreshGoogleAccessToken } from '@/lib/google-oauth';
 import { updateJobStatus } from '@/lib/sync-job';
 
+function httpStatus(error: unknown): number | undefined {
+    const err = error as { code?: number | string; status?: number };
+    const status = Number(err?.status ?? err?.code);
+    return Number.isNaN(status) ? undefined : status;
+}
+
 function isRateLimitError(error: unknown): boolean {
     const err = error as { code?: number; message?: string } | undefined;
     if (err?.code === 429) return true;
@@ -320,29 +326,26 @@ export class EmailSyncService {
 
             await updateJobStatus(jobId, 'processing', 0, 0);
 
-            // Get changes since last history ID
-            const historyResponse = await gmail.client.users.history.list({
-                userId: 'me',
-                startHistoryId: user.rows[0].history_id,
-                historyTypes: [
-                    'messageAdded',
-                    'messageDeleted',
-                    'labelAdded',
-                    'labelRemoved',
-                ],
-            });
-
-            if (!historyResponse.data.history) {
-                // No changes
-                await db.query(
-                    'UPDATE users SET sync_status = $1, last_sync_at = NOW() WHERE id = $2',
-                    ['completed', userId],
+            const history = await this.listHistory(
+                gmail,
+                user.rows[0].history_id,
+                jobId,
+            );
+            if (!history) {
+                // Gmail only keeps history for about a week, so after a
+                // longer gap there is nothing left to diff against. Not
+                // awaited: the full sync does its own error handling.
+                console.log(
+                    `[sync ${jobId}] history expired, running full sync`,
                 );
-                await updateJobStatus(jobId, 'completed', 100, 0);
-                return;
+                await db.query(
+                    `UPDATE sync_jobs SET job_type = 'full_sync' WHERE id = $1`,
+                    [jobId],
+                );
+                return this.performFullSync(userId, jobId);
             }
 
-            const changes = historyResponse.data.history;
+            const { changes, historyId } = history;
             let processedCount = 0;
             let failedMessages = 0;
 
@@ -418,7 +421,7 @@ export class EmailSyncService {
             // Update history ID
             await db.query(
                 'UPDATE users SET sync_status = $1, history_id = $2, last_sync_at = NOW() WHERE id = $3',
-                ['completed', historyResponse.data.historyId, userId],
+                ['completed', historyId, userId],
             );
 
             await updateJobStatus(jobId, 'completed', 100, changes.length);
@@ -445,6 +448,46 @@ export class EmailSyncService {
             }
             throw error;
         }
+    }
+
+    // Returns null when the checkpoint is too old for Gmail to diff from.
+    private async listHistory(
+        gmail: GmailService,
+        startHistoryId: string,
+        jobId: string,
+    ): Promise<{
+        changes: gmail_v1.Schema$History[];
+        historyId: string;
+    } | null> {
+        const changes: gmail_v1.Schema$History[] = [];
+        let historyId = startHistoryId;
+        let pageToken: string | undefined;
+
+        do {
+            await this.checkCancelled(jobId);
+            try {
+                const { data } = await gmail.client.users.history.list({
+                    userId: 'me',
+                    startHistoryId,
+                    maxResults: 500,
+                    pageToken,
+                    historyTypes: [
+                        'messageAdded',
+                        'messageDeleted',
+                        'labelAdded',
+                        'labelRemoved',
+                    ],
+                });
+                changes.push(...(data.history ?? []));
+                historyId = data.historyId ?? historyId;
+                pageToken = data.nextPageToken ?? undefined;
+            } catch (error) {
+                if (httpStatus(error) === 404) return null;
+                throw error;
+            }
+        } while (pageToken);
+
+        return { changes, historyId };
     }
 
     private async batchFetchAndStore(
