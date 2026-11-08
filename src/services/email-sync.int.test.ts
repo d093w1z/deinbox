@@ -6,8 +6,11 @@ import {
     getHistoryId,
     getJob,
     getMessages,
+    gmailMessage,
     httpError,
 } from '../../test/helpers';
+import { db } from '@/lib/db';
+import { SyncCancelledError } from '@/lib/sync-job';
 import { EmailSyncService } from './email-sync.service';
 
 const sync = new EmailSyncService();
@@ -33,6 +36,31 @@ describe('full sync', () => {
         expect(await getMessages(user.id)).toHaveLength(7);
         expect(await getHistoryId(user.id)).toBe('500');
         expect((await getJob(job)).status).toBe('completed');
+    });
+
+    it('stops when cancelled in the middle of fetching', async () => {
+        const user = await createUser();
+        const job = await createJob(user.id);
+        const gmail = fakeGmail({
+            list: () => ({ data: { messages: ids(30) } }),
+            get: async ({ id }) => {
+                if (id === 'm7') {
+                    await db.query(
+                        `UPDATE sync_jobs SET status = 'cancelled' WHERE id = $1`,
+                        [job],
+                    );
+                }
+                return gmailMessage(id);
+            },
+        });
+
+        await expect(sync.performFullSync(user.id, job)).rejects.toThrow(
+            SyncCancelledError,
+        );
+
+        expect((await getJob(job)).status).toBe('cancelled');
+        expect(gmail.get).toHaveBeenCalledTimes(10);
+        expect(await getHistoryId(user.id)).toBeNull();
     });
 });
 

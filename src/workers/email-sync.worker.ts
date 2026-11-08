@@ -4,10 +4,8 @@ import {
     enqueueSyncJob,
     PRIORITY,
 } from '../jobs/email-sync.queue';
-import {
-    EmailSyncService,
-    SyncCancelledError,
-} from '../services/email-sync.service';
+import { EmailSyncService } from '../services/email-sync.service';
+import { SyncCancelledError } from '../lib/sync-job';
 import { SuggestionsService } from '../services/suggestions.service';
 import { db } from '../lib/db';
 

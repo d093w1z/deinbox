@@ -5,7 +5,7 @@ import { GmailService } from '../lib/gmail';
 import { db } from '@/lib/db';
 import { decrypt, encrypt } from '@/lib/encryption';
 import { refreshGoogleAccessToken } from '@/lib/google-oauth';
-import { updateJobStatus } from '@/lib/sync-job';
+import { SyncCancelledError, updateJobStatus } from '@/lib/sync-job';
 
 function httpStatus(error: unknown): number | undefined {
     const err = error as { code?: number | string; status?: number };
@@ -51,12 +51,6 @@ function isTransientNetworkError(error: unknown): boolean {
 // means every remaining request will fail the same way, so it's treated
 // as fatal for the whole sync rather than a per-message failure.
 class TokenRefreshFailedError extends Error {}
-
-// Thrown when the user has cancelled the sync (sync_jobs.status flipped to
-// 'cancelled' by /api/sync/cancel while this job was running). Unwinds the
-// same way TokenRefreshFailedError does, but callers must not overwrite the
-// user-initiated 'cancelled' status with 'failed' on the way out.
-export class SyncCancelledError extends Error {}
 
 function sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
