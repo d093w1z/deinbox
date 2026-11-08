@@ -10,6 +10,7 @@ import {
     httpError,
 } from '../../test/helpers';
 import { db } from '@/lib/db';
+import { decrypt } from '@/lib/encryption';
 import { SyncCancelledError } from '@/lib/sync-job';
 import { EmailSyncService } from './email-sync.service';
 
@@ -61,6 +62,68 @@ describe('full sync', () => {
         expect((await getJob(job)).status).toBe('cancelled');
         expect(gmail.get).toHaveBeenCalledTimes(10);
         expect(await getHistoryId(user.id)).toBeNull();
+    });
+
+    it('treats a message deleted during the sync as gone, not failed', async () => {
+        const user = await createUser();
+        const job = await createJob(user.id);
+        fakeGmail({
+            list: () => ({ data: { messages: ids(2) } }),
+            get: ({ id }) => {
+                if (id === 'm1') throw httpError(404);
+                return gmailMessage(id);
+            },
+        });
+
+        await sync.performFullSync(user.id, job);
+
+        expect((await getJob(job)).status).toBe('completed');
+        expect(await getMessages(user.id)).toHaveLength(1);
+    });
+
+    it('refreshes an expired token per user, also while listing', async () => {
+        const users = await Promise.all([createUser(), createUser()]);
+        const jobs = await Promise.all(users.map((u) => createJob(u.id)));
+        const refresh = vi
+            .spyOn(globalThis, 'fetch')
+            .mockImplementation(async (_url, init) => {
+                const token = (init?.body as URLSearchParams).get(
+                    'refresh_token',
+                );
+                await new Promise((resolve) => setTimeout(resolve, 50));
+                return Response.json({
+                    access_token: `new-${token}`,
+                    expires_in: 3600,
+                });
+            });
+        const pending = new Set(['first', 'second']);
+        fakeGmail({
+            list: () => {
+                // Fails the first call of each sync.
+                const [next] = pending;
+                if (next) {
+                    pending.delete(next);
+                    throw httpError(401);
+                }
+                return { data: { messages: ids(1) } };
+            },
+        });
+
+        await Promise.all(
+            users.map((u, i) => sync.performFullSync(u.id, jobs[i])),
+        );
+
+        expect(refresh).toHaveBeenCalledTimes(2);
+        for (const [i, user] of users.entries()) {
+            expect((await getJob(jobs[i])).status).toBe('completed');
+            const { rows } = await db.query<{ access_token_encrypted: string }>(
+                'SELECT access_token_encrypted FROM users WHERE id = $1',
+                [user.id],
+            );
+            expect(decrypt(rows[0].access_token_encrypted)).toBe(
+                `new-refresh-${user.email}`,
+            );
+        }
     });
 });
 

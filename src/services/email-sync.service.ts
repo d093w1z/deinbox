@@ -14,14 +14,10 @@ function httpStatus(error: unknown): number | undefined {
 }
 
 function isRateLimitError(error: unknown): boolean {
-    const err = error as { code?: number; message?: string } | undefined;
-    if (err?.code === 429) return true;
-    return err?.code === 403 && /quota|rate limit/i.test(err.message ?? '');
-}
-
-function isAuthError(error: unknown): boolean {
-    const err = error as { code?: number } | undefined;
-    return err?.code === 401;
+    const status = httpStatus(error);
+    if (status === 429) return true;
+    const { message } = error as { message?: string };
+    return status === 403 && /quota|rate limit/i.test(message ?? '');
 }
 
 // Transient, non-Gmail-specific network failures (DNS blips, connection
@@ -70,51 +66,87 @@ interface SyncUser {
     history_id: string | null;
 }
 
+// Everything needed to talk to Gmail for one job. The worker runs several
+// jobs at once, so none of this can live on the service itself.
+interface SyncContext {
+    userId: string;
+    gmail: GmailService;
+    refreshTokenEncrypted: string | null;
+    refreshing: Promise<void> | null;
+}
+
+function createContext(userId: string, user: SyncUser): SyncContext {
+    return {
+        userId,
+        gmail: new GmailService(decrypt(user.access_token_encrypted), userId),
+        refreshTokenEncrypted: user.refresh_token_encrypted,
+        refreshing: null,
+    };
+}
+
 export class EmailSyncService {
     private batchSize = 500; // Process in batches
     private concurrency = 5; // Parallel API requests
     private maxRetries = 4;
 
-    // Dedupes concurrent mid-sync token refreshes: multiple in-flight
-    // requests can all hit a 401 around the same time, but only one
-    // refresh call should actually go out.
-    private tokenRefreshPromise: Promise<string> | null = null;
-
-    private async ensureFreshToken(
-        gmail: GmailService,
-        userId: string,
-        refreshTokenEncrypted: string | null,
-    ): Promise<string> {
-        if (!refreshTokenEncrypted) {
-            throw new TokenRefreshFailedError(
-                'Access token expired and no refresh token is stored for this user',
-            );
-        }
-
-        if (!this.tokenRefreshPromise) {
-            this.tokenRefreshPromise = (async () => {
-                try {
-                    const refreshed = await refreshGoogleAccessToken(
-                        decrypt(refreshTokenEncrypted),
-                    );
-                    await db.query(
-                        'UPDATE users SET access_token_encrypted = $1 WHERE id = $2',
-                        [encrypt(refreshed.accessToken), userId],
-                    );
-                    gmail.updateAccessToken(refreshed.accessToken);
-                    return refreshed.accessToken;
-                } catch (error) {
-                    throw new TokenRefreshFailedError(
-                        `Failed to refresh access token: ${summarizeError(error)}`,
-                    );
+    // Several in-flight requests can hit a 401 around the same time, but
+    // only one refresh should go out.
+    private refreshToken(ctx: SyncContext): Promise<void> {
+        ctx.refreshing ??= (async () => {
+            try {
+                if (!ctx.refreshTokenEncrypted) {
+                    throw new Error('no refresh token is stored for this user');
                 }
-            })();
-        }
+                const refreshed = await refreshGoogleAccessToken(
+                    decrypt(ctx.refreshTokenEncrypted),
+                );
+                await db.query(
+                    'UPDATE users SET access_token_encrypted = $1 WHERE id = $2',
+                    [encrypt(refreshed.accessToken), ctx.userId],
+                );
+                ctx.gmail.updateAccessToken(refreshed.accessToken);
+            } catch (error) {
+                throw new TokenRefreshFailedError(
+                    `Failed to refresh access token: ${summarizeError(error)}`,
+                );
+            } finally {
+                ctx.refreshing = null;
+            }
+        })();
+        return ctx.refreshing;
+    }
 
-        try {
-            return await this.tokenRefreshPromise;
-        } finally {
-            this.tokenRefreshPromise = null;
+    // Every Gmail call in a sync goes through here: refreshes an expired
+    // token once, and backs off on rate limits and network blips.
+    private async request<T>(
+        ctx: SyncContext,
+        send: (client: gmail_v1.Gmail) => Promise<{ data: T }>,
+    ): Promise<T> {
+        let refreshed = false;
+        for (let attempt = 0; ; ) {
+            try {
+                return (await send(ctx.gmail.client)).data;
+            } catch (error) {
+                if (httpStatus(error) === 401 && !refreshed) {
+                    refreshed = true;
+                    console.warn('[sync] access token expired, refreshing');
+                    await this.refreshToken(ctx);
+                    continue;
+                }
+                if (
+                    attempt >= this.maxRetries ||
+                    (!isRateLimitError(error) &&
+                        !isTransientNetworkError(error))
+                ) {
+                    throw error;
+                }
+                const delayMs = 1000 * 2 ** attempt;
+                attempt++;
+                console.warn(
+                    `[sync] ${summarizeError(error)}, retrying in ${delayMs}ms (attempt ${attempt}/${this.maxRetries})`,
+                );
+                await sleep(delayMs);
+            }
         }
     }
 
@@ -145,12 +177,7 @@ export class EmailSyncService {
                 throw new Error('User not found');
             }
 
-            const refreshTokenEncrypted = user.rows[0].refresh_token_encrypted;
-
-            const gmail = new GmailService(
-                decrypt(user.rows[0].access_token_encrypted),
-                userId,
-            );
+            const ctx = createContext(userId, user.rows[0]);
 
             // Bail out before ever touching status if the job was
             // cancelled while still queued — otherwise this write would
@@ -161,9 +188,9 @@ export class EmailSyncService {
             await updateJobStatus(jobId, 'processing', 0, 0);
 
             // Get total count first
-            const { data: profile } = await gmail.client.users.getProfile({
-                userId: 'me',
-            });
+            const profile = await this.request(ctx, (client) =>
+                client.users.getProfile({ userId: 'me' }),
+            );
             const totalMessages = profile.messagesTotal || 0;
             // Checkpoint captured *before* listing/fetching begins, so the
             // next incremental sync's history.list call also picks up any
@@ -184,21 +211,21 @@ export class EmailSyncService {
             do {
                 await this.checkCancelled(jobId);
 
-                const listResponse = await gmail.client.users.messages.list({
-                    userId: 'me',
-                    maxResults: 500,
-                    pageToken,
-                });
+                const page = await this.request(ctx, (client) =>
+                    client.users.messages.list({
+                        userId: 'me',
+                        maxResults: 500,
+                        pageToken,
+                    }),
+                );
 
-                if (listResponse.data.messages) {
-                    messageIds.push(
-                        ...listResponse.data.messages.map((m) => m.id!),
-                    );
+                if (page.messages) {
+                    messageIds.push(...page.messages.map((m) => m.id!));
                 }
 
-                pageToken = listResponse.data.nextPageToken || undefined;
+                pageToken = page.nextPageToken || undefined;
 
-                processedCount += listResponse.data.messages?.length || 0;
+                processedCount += page.messages?.length || 0;
                 await updateJobStatus(
                     jobId,
                     'processing',
@@ -219,12 +246,9 @@ export class EmailSyncService {
 
             // Step 2: Batch fetch message details (with concurrency control)
             const { succeeded, failed } = await this.batchFetchAndStore(
-                gmail,
-                userId,
+                ctx,
                 messageIds,
                 jobId,
-                totalMessages,
-                refreshTokenEncrypted,
             );
 
             // Step 3: Compute sender statistics
@@ -309,19 +333,14 @@ export class EmailSyncService {
                 return this.performFullSync(userId, jobId);
             }
 
-            const refreshTokenEncrypted = user.rows[0].refresh_token_encrypted;
-
-            const gmail = new GmailService(
-                decrypt(user.rows[0].access_token_encrypted),
-                userId,
-            );
+            const ctx = createContext(userId, user.rows[0]);
 
             await this.checkCancelled(jobId);
 
             await updateJobStatus(jobId, 'processing', 0, 0);
 
             const history = await this.listHistory(
-                gmail,
+                ctx,
                 user.rows[0].history_id,
                 jobId,
             );
@@ -355,10 +374,8 @@ export class EmailSyncService {
                 if (change.messagesAdded) {
                     for (const added of change.messagesAdded) {
                         const ok = await this.fetchAndStoreMessage(
-                            gmail,
-                            userId,
+                            ctx,
                             added.message!.id!,
-                            refreshTokenEncrypted,
                         );
                         if (!ok) failedMessages++;
                     }
@@ -446,7 +463,7 @@ export class EmailSyncService {
 
     // Returns null when the checkpoint is too old for Gmail to diff from.
     private async listHistory(
-        gmail: GmailService,
+        ctx: SyncContext,
         startHistoryId: string,
         jobId: string,
     ): Promise<{
@@ -460,18 +477,21 @@ export class EmailSyncService {
         do {
             await this.checkCancelled(jobId);
             try {
-                const { data } = await gmail.client.users.history.list({
-                    userId: 'me',
-                    startHistoryId,
-                    maxResults: 500,
-                    pageToken,
-                    historyTypes: [
-                        'messageAdded',
-                        'messageDeleted',
-                        'labelAdded',
-                        'labelRemoved',
-                    ],
-                });
+                const data: gmail_v1.Schema$ListHistoryResponse =
+                    await this.request(ctx, (client) =>
+                        client.users.history.list({
+                            userId: 'me',
+                            startHistoryId,
+                            maxResults: 500,
+                            pageToken,
+                            historyTypes: [
+                                'messageAdded',
+                                'messageDeleted',
+                                'labelAdded',
+                                'labelRemoved',
+                            ],
+                        }),
+                    );
                 changes.push(...(data.history ?? []));
                 historyId = data.historyId ?? historyId;
                 pageToken = data.nextPageToken ?? undefined;
@@ -485,12 +505,9 @@ export class EmailSyncService {
     }
 
     private async batchFetchAndStore(
-        gmail: GmailService,
-        userId: string,
+        ctx: SyncContext,
         messageIds: string[],
         jobId: string,
-        totalMessages: number,
-        refreshTokenEncrypted: string | null,
     ): Promise<{ succeeded: number; failed: number }> {
         const chunks = this.chunkArray(messageIds, this.batchSize);
         let processedTotal = 0;
@@ -511,14 +528,7 @@ export class EmailSyncService {
                 await this.checkCancelled(jobId);
 
                 const results = await Promise.all(
-                    subChunk.map((id) =>
-                        this.fetchAndStoreMessage(
-                            gmail,
-                            userId,
-                            id,
-                            refreshTokenEncrypted,
-                        ),
-                    ),
+                    subChunk.map((id) => this.fetchAndStoreMessage(ctx, id)),
                 );
                 succeeded += results.filter(Boolean).length;
                 failed += results.filter((ok) => !ok).length;
@@ -553,59 +563,17 @@ export class EmailSyncService {
     }
 
     private async fetchAndStoreMessage(
-        gmail: GmailService,
-        userId: string,
+        ctx: SyncContext,
         messageId: string,
-        refreshTokenEncrypted: string | null,
     ): Promise<boolean> {
         try {
-            let attempt = 0;
-            let refreshedOnce = false;
-            let messageResponse;
-            for (;;) {
-                try {
-                    messageResponse = await gmail.client.users.messages.get({
-                        userId: 'me',
-                        id: messageId,
-                        format: 'full',
-                    });
-                    break;
-                } catch (error) {
-                    if (isAuthError(error) && !refreshedOnce) {
-                        // Access token expired mid-sync. Refresh it and
-                        // retry this same request once — the outer
-                        // ensureFreshToken dedupes so concurrent requests
-                        // hitting a 401 at the same time only trigger one
-                        // refresh call.
-                        refreshedOnce = true;
-                        console.warn(
-                            `[sync] access token expired fetching ${messageId}, refreshing`,
-                        );
-                        await this.ensureFreshToken(
-                            gmail,
-                            userId,
-                            refreshTokenEncrypted,
-                        );
-                        continue;
-                    }
-                    const rateLimited = isRateLimitError(error);
-                    const transientNetwork = isTransientNetworkError(error);
-                    if (
-                        (!rateLimited && !transientNetwork) ||
-                        attempt >= this.maxRetries
-                    ) {
-                        throw error;
-                    }
-                    const delayMs = 1000 * 2 ** attempt;
-                    console.warn(
-                        `[sync] ${rateLimited ? 'rate limited' : 'transient network error'} fetching ${messageId}, retrying in ${delayMs}ms (attempt ${attempt + 1}/${this.maxRetries})`,
-                    );
-                    await sleep(delayMs);
-                    attempt++;
-                }
-            }
-
-            const message = messageResponse.data;
+            const message = await this.request(ctx, (client) =>
+                client.users.messages.get({
+                    userId: 'me',
+                    id: messageId,
+                    format: 'full',
+                }),
+            );
             const headers = message.payload?.headers || [];
 
             const getHeader = (name: string) =>
@@ -639,7 +607,7 @@ export class EmailSyncService {
                     is_unread = EXCLUDED.is_unread,
                     is_starred = EXCLUDED.is_starred`,
                 [
-                    userId,
+                    ctx.userId,
                     message.id,
                     message.threadId,
                     getHeader('subject'),
@@ -661,7 +629,7 @@ export class EmailSyncService {
 
             // Store attachments if any
             if (this.hasAttachment(message.payload!)) {
-                await this.storeAttachments(userId, message);
+                await this.storeAttachments(ctx.userId, message);
             }
             return true;
         } catch (error) {
@@ -671,9 +639,16 @@ export class EmailSyncService {
                 // instead of being counted as a single per-message failure.
                 throw error;
             }
-            const err = error as { code?: number; message?: string };
+            if (httpStatus(error) === 404) {
+                // Deleted since we listed it, which is not a failure.
+                await db.query(
+                    'DELETE FROM email_messages WHERE user_id = $1 AND gmail_message_id = $2',
+                    [ctx.userId, messageId],
+                );
+                return true;
+            }
             console.error(
-                `Failed to fetch message ${messageId}: [${err.code ?? '?'}] ${err.message ?? String(error)}`,
+                `Failed to fetch message ${messageId}: ${summarizeError(error)}`,
             );
             // Continue with other messages
             return false;
