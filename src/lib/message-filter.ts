@@ -16,6 +16,7 @@ export interface MessageFilterParams {
     q?: string;
     sender?: string;
     label?: string;
+    ids?: string[];
     previewId?: string;
 }
 
@@ -63,6 +64,10 @@ export async function buildMessageFilter(
     if (params.label) {
         values.push(params.label);
         conditions.push(`$${values.length} = ANY(labels)`);
+    }
+    if (params.ids?.length) {
+        values.push(params.ids);
+        conditions.push(`gmail_message_id = ANY($${values.length})`);
     }
     if (params.previewId) {
         const preview = await getCacheService().get<PreviewSet>(

@@ -1,7 +1,7 @@
 import { db } from '@/lib/db';
+import { buildMessageFilter } from '@/lib/message-filter';
 import type { MessageRow } from '@/lib/message-row';
 import { mapMessageRowToEmail } from '@/lib/message-row';
-import { parseSearchQuery } from '@/lib/search-query';
 import { EmailSchema } from '@/types/EmailSchema';
 import { getServerSession } from 'next-auth';
 import type { NextRequest } from 'next/server';
@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
     const q = searchParams.get('q')?.trim();
     const sender = searchParams.get('sender')?.trim();
     const label = searchParams.get('label')?.trim();
-    const ids = searchParams.get('ids')?.trim();
+    const ids = searchParams.get('ids')?.split(',').filter(Boolean);
     const limit = Math.min(
         Number(searchParams.get('limit') ?? '50') || 50,
         1000,
@@ -53,8 +53,6 @@ export async function GET(req: NextRequest) {
     const sortColumn =
         SORTABLE_COLUMNS[searchParams.get('sort') ?? ''] ?? 'date';
     const sortDir = searchParams.get('dir') === 'asc' ? 'ASC' : 'DESC';
-
-    const parsed = q ? parseSearchQuery(q) : null;
 
     try {
         const userResult = await db.query(
@@ -70,105 +68,20 @@ export async function GET(req: NextRequest) {
             );
         }
 
-        const conditions = ['user_id = $1'];
-        const params: (string | number | string[])[] = [users[0].id];
-
-        if (days !== null) {
-            params.push(Number(days));
-            conditions.push(
-                direction === 'newer'
-                    ? `date >= NOW() - ($${params.length} || ' days')::interval`
-                    : `date < NOW() - ($${params.length} || ' days')::interval`,
-            );
-        }
-
-        if (category && category !== 'all') {
-            params.push(category);
-            conditions.push(`category = $${params.length}`);
-        }
-        if (hasAttachment) {
-            conditions.push('has_attachment = true');
-        }
-        if (unreadOnly) {
-            conditions.push('is_unread = true');
-        }
-        if (sender) {
-            params.push(sender);
-            conditions.push(`sender_email = $${params.length}`);
-        }
-        if (label) {
-            params.push(label);
-            conditions.push(`$${params.length} = ANY(labels)`);
-        }
-        if (ids) {
-            params.push(ids.split(',').filter(Boolean));
-            conditions.push(`gmail_message_id = ANY($${params.length})`);
-        }
-
-        // Operators parsed out of the free-text search box (from:,
-        // subject:, has:attachment, is:unread/read/starred, before:,
-        // after:, older_than:, newer_than:, category:, label:). These
-        // combine with the explicit query params above via AND.
-        if (parsed) {
-            if (parsed.from) {
-                params.push(`%${parsed.from}%`);
-                const i = params.length;
-                conditions.push(
-                    `(sender_email ILIKE $${i} OR sender_name ILIKE $${i})`,
-                );
-            }
-            if (parsed.subject) {
-                params.push(`%${parsed.subject}%`);
-                conditions.push(`subject ILIKE $${params.length}`);
-            }
-            if (parsed.hasAttachment) {
-                conditions.push('has_attachment = true');
-            }
-            if (parsed.isUnread) {
-                conditions.push('is_unread = true');
-            }
-            if (parsed.isRead) {
-                conditions.push('is_unread = false');
-            }
-            if (parsed.isStarred) {
-                conditions.push(`'STARRED' = ANY(labels)`);
-            }
-            if (parsed.before) {
-                params.push(parsed.before);
-                conditions.push(`date < $${params.length}::date`);
-            }
-            if (parsed.after) {
-                params.push(parsed.after);
-                conditions.push(`date >= $${params.length}::date`);
-            }
-            if (parsed.olderThanDays) {
-                params.push(parsed.olderThanDays);
-                conditions.push(
-                    `date < NOW() - ($${params.length} || ' days')::interval`,
-                );
-            }
-            if (parsed.newerThanDays) {
-                params.push(parsed.newerThanDays);
-                conditions.push(
-                    `date >= NOW() - ($${params.length} || ' days')::interval`,
-                );
-            }
-            if (parsed.category) {
-                params.push(parsed.category);
-                conditions.push(`category = $${params.length}`);
-            }
-            if (parsed.label) {
-                params.push(parsed.label.toUpperCase());
-                conditions.push(`$${params.length} = ANY(labels)`);
-            }
-            if (parsed.freeText) {
-                params.push(`%${parsed.freeText}%`);
-                const i = params.length;
-                conditions.push(
-                    `(subject ILIKE $${i} OR sender_email ILIKE $${i} OR sender_name ILIKE $${i} OR snippet ILIKE $${i})`,
-                );
-            }
-        }
+        const { conditions, values: params } = await buildMessageFilter(
+            users[0].id,
+            {
+                days,
+                direction,
+                category,
+                hasAttachment,
+                unreadOnly,
+                q,
+                sender,
+                label,
+                ids,
+            },
+        );
 
         params.push(limit, (page - 1) * limit);
 
