@@ -40,6 +40,20 @@ describe('full sync', () => {
         expect((await getJob(job)).status).toBe('completed');
     });
 
+    it('drops messages that no longer exist, but keeps the trash', async () => {
+        const user = await createUser();
+        const job = await createJob(user.id);
+        await insertMessage(user.id, 'gone');
+        await insertMessage(user.id, 'trashed', { labels: ['TRASH'] });
+        fakeGmail({ list: () => ({ data: { messages: ids(1) } }) });
+
+        await sync.performFullSync(user.id, job);
+
+        expect(
+            (await getMessages(user.id)).map((m) => m.gmail_message_id),
+        ).toEqual(['m0', 'trashed']);
+    });
+
     it('stops when cancelled in the middle of fetching', async () => {
         const user = await createUser();
         const job = await createJob(user.id);
@@ -223,5 +237,46 @@ describe('incremental sync', () => {
         });
         expect([...messages[0].labels].sort()).toEqual(['INBOX', 'STARRED']);
         expect(gmail.get).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('sender stats', () => {
+    const stats = async (userId: string) => {
+        await sync.computeSenderStats(userId);
+        const { rows } = await db.query(
+            `SELECT sender_email, total_emails, unread_count,
+                    total_size_bytes, categories
+             FROM sender_stats WHERE user_id = $1 ORDER BY sender_email`,
+            [userId],
+        );
+        return rows;
+    };
+
+    it('counts look-alike messages separately and ignores trash', async () => {
+        const { id } = await createUser();
+        const sender = 'a@example.com';
+        await insertMessage(id, '1', { sender, category: 'promotions' });
+        await insertMessage(id, '2', { sender, category: 'promotions' });
+        await insertMessage(id, '3', { sender, labels: ['INBOX', 'UNREAD'] });
+        await insertMessage(id, '4', { sender, labels: ['TRASH'] });
+        await insertMessage(id, '5', { sender: 'b@example.com' });
+
+        expect(await stats(id)).toMatchObject([
+            {
+                sender_email: sender,
+                total_emails: 3,
+                unread_count: 1,
+                total_size_bytes: '30',
+                categories: { promotions: 2, primary: 1 },
+            },
+            { sender_email: 'b@example.com' },
+        ]);
+
+        await db.query(
+            `UPDATE email_messages SET labels = '{TRASH}'
+             WHERE user_id = $1 AND sender_email = 'b@example.com'`,
+            [id],
+        );
+        expect(await stats(id)).toHaveLength(1);
     });
 });

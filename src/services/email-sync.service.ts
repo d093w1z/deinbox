@@ -4,6 +4,7 @@ import type { gmail_v1 } from 'googleapis';
 import { GmailService } from '../lib/gmail';
 import { db } from '@/lib/db';
 import { decrypt, encrypt } from '@/lib/encryption';
+import { NOT_TRASHED } from '@/lib/message-row';
 import { refreshGoogleAccessToken } from '@/lib/google-oauth';
 import { SyncCancelledError, updateJobStatus } from '@/lib/sync-job';
 
@@ -250,6 +251,17 @@ export class EmailSyncService {
                 messageIds,
                 jobId,
             );
+
+            // Anything we have that Gmail didn't list is gone. The listing
+            // leaves out trash and spam, so those don't count.
+            if (messageIds.length > 0) {
+                await db.query(
+                    `DELETE FROM email_messages
+                     WHERE user_id = $1 AND gmail_message_id <> ALL($2)
+                       AND ${NOT_TRASHED}`,
+                    [userId, messageIds],
+                );
+            }
 
             // Step 3: Compute sender statistics
             await this.computeSenderStats(userId);
@@ -670,47 +682,51 @@ export class EmailSyncService {
     }
 
     async computeSenderStats(userId: string): Promise<void> {
-        // Replace wholesale rather than upsert, so senders with no
-        // remaining messages (e.g. after a bulk delete) don't linger with
-        // stale counts.
-        await db.query('DELETE FROM sender_stats WHERE user_id = $1', [userId]);
-
-        // Use SQL to compute aggregated sender statistics
         await db.query(
-            `
-            INSERT INTO sender_stats (
-                user_id, sender_email, sender_name, total_emails,
-                unread_count, total_size_bytes, first_email_date,
-                last_email_date, categories
-            )
-            SELECT
-                user_id,
-                sender_email,
-                MAX(sender_name) as sender_name,
-                COUNT(*) as total_emails,
-                SUM(CASE WHEN is_unread THEN 1 ELSE 0 END) as unread_count,
-                SUM(size_bytes) as total_size_bytes,
-                MIN(date) as first_email_date,
-                MAX(date) as last_email_date,
-                jsonb_object_agg(category, category_count) as categories
-            FROM (
-                SELECT
-                    user_id, sender_email, sender_name, is_unread, size_bytes, date,
-                    category, COUNT(*) as category_count
-                FROM email_messages
-                WHERE user_id = $1
-                GROUP BY user_id, sender_email, sender_name, is_unread, size_bytes, date, category
-            ) subquery
-            WHERE user_id = $1
-            GROUP BY user_id, sender_email
-            ON CONFLICT (user_id, sender_email) DO UPDATE SET
-                total_emails = EXCLUDED.total_emails,
-                unread_count = EXCLUDED.unread_count,
-                total_size_bytes = EXCLUDED.total_size_bytes,
-                last_email_date = EXCLUDED.last_email_date,
-                categories = EXCLUDED.categories,
-                updated_at = NOW()
-        `,
+            `INSERT INTO sender_stats (
+                 user_id, sender_email, sender_name, total_emails,
+                 unread_count, total_size_bytes, first_email_date,
+                 last_email_date, categories
+             )
+             SELECT $1, sender_email, MAX(sender_name), SUM(total),
+                    SUM(unread), SUM(size), MIN(first), MAX(last),
+                    jsonb_object_agg(category, total)
+             FROM (
+                 SELECT sender_email,
+                        COALESCE(category, 'primary') AS category,
+                        MAX(sender_name) AS sender_name,
+                        COUNT(*) AS total,
+                        COUNT(*) FILTER (WHERE is_unread) AS unread,
+                        COALESCE(SUM(size_bytes), 0) AS size,
+                        MIN(date) AS first,
+                        MAX(date) AS last
+                 FROM email_messages
+                 WHERE user_id = $1 AND ${NOT_TRASHED}
+                 GROUP BY 1, 2
+             ) by_category
+             GROUP BY sender_email
+             ORDER BY sender_email
+             ON CONFLICT (user_id, sender_email) DO UPDATE SET
+                 sender_name = EXCLUDED.sender_name,
+                 total_emails = EXCLUDED.total_emails,
+                 unread_count = EXCLUDED.unread_count,
+                 total_size_bytes = EXCLUDED.total_size_bytes,
+                 first_email_date = EXCLUDED.first_email_date,
+                 last_email_date = EXCLUDED.last_email_date,
+                 categories = EXCLUDED.categories,
+                 updated_at = NOW()`,
+            [userId],
+        );
+
+        // Afterwards rather than before, so readers never see an empty table.
+        await db.query(
+            `DELETE FROM sender_stats s
+             WHERE s.user_id = $1 AND NOT EXISTS (
+                 SELECT 1 FROM email_messages m
+                 WHERE m.user_id = s.user_id
+                   AND m.sender_email = s.sender_email
+                   AND ${NOT_TRASHED}
+             )`,
             [userId],
         );
     }

@@ -1,5 +1,9 @@
 import type { Email } from '@/types/EmailSchema';
 
+// Trash and spam stay in the table so their folders work, but they don't
+// belong in lists, totals or suggestions.
+export const NOT_TRASHED = `NOT (COALESCE(labels, '{}') && ARRAY['TRASH', 'SPAM'])`;
+
 // Shape shared by any query selecting these columns off email_messages.
 export interface MessageRow {
     gmail_message_id: string;

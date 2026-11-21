@@ -1,4 +1,5 @@
 import { db } from '@/lib/db';
+import { NOT_TRASHED } from '@/lib/message-row';
 import { getCacheService } from '@/lib/redis';
 import { getServerSession } from 'next-auth';
 import type { NextRequest } from 'next/server';
@@ -62,6 +63,7 @@ export async function GET(_req: NextRequest) {
              FROM sender_stats s
              LEFT JOIN email_messages m
                 ON m.user_id = s.user_id AND m.sender_email = s.sender_email
+                AND ${NOT_TRASHED}
              WHERE s.user_id = $1
              GROUP BY s.id
              ORDER BY s.total_emails DESC`,

@@ -1,4 +1,5 @@
 import { db } from '@/lib/db';
+import { NOT_TRASHED } from '@/lib/message-row';
 import { getCacheService } from '@/lib/redis';
 import { getServerSession } from 'next-auth';
 import type { NextRequest } from 'next/server';
@@ -49,7 +50,7 @@ export async function GET(_req: NextRequest) {
                 COALESCE(SUM(size_bytes), 0) AS total_size_bytes,
                 array_agg(gmail_message_id) AS message_ids
              FROM email_messages
-             WHERE user_id = $1
+             WHERE user_id = $1 AND ${NOT_TRASHED}
              GROUP BY category
              ORDER BY count DESC`,
             [users[0].id],

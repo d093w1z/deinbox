@@ -1,4 +1,5 @@
 import { db } from '@/lib/db';
+import { NOT_TRASHED } from '@/lib/message-row';
 import { getCacheService } from '@/lib/redis';
 import { parseSearchQuery } from '@/lib/search-query';
 
@@ -89,6 +90,12 @@ export async function buildMessageFilter(
     // older_than:, newer_than:, category:, label:). These combine with
     // the explicit params above via AND.
     const parsed = params.q ? parseSearchQuery(params.q) : null;
+
+    const labels = [params.label, parsed?.label?.toUpperCase()];
+    if (!labels.includes('TRASH') && !labels.includes('SPAM')) {
+        conditions.push(NOT_TRASHED);
+    }
+
     if (parsed) {
         if (parsed.from) {
             values.push(`%${parsed.from}%`);

@@ -1,4 +1,5 @@
 import { db } from '@/lib/db';
+import { NOT_TRASHED } from '@/lib/message-row';
 import { getCacheService } from '@/lib/redis';
 import { getServerSession } from 'next-auth';
 import type { NextRequest } from 'next/server';
@@ -80,7 +81,7 @@ export async function GET(_req: NextRequest) {
                         MIN(date) AS oldest_email,
                         MAX(date) AS newest_email
                      FROM email_messages
-                     WHERE user_id = $1`,
+                     WHERE user_id = $1 AND ${NOT_TRASHED}`,
                     [userId],
                 ),
 
@@ -105,7 +106,7 @@ export async function GET(_req: NextRequest) {
                         COALESCE(SUM(size_bytes), 0) AS size_bytes,
                         SUM(CASE WHEN is_unread THEN 1 ELSE 0 END) AS unread_count
                      FROM email_messages
-                     WHERE user_id = $1
+                     WHERE user_id = $1 AND ${NOT_TRASHED}
                      GROUP BY category`,
                     [userId],
                 ),
@@ -117,7 +118,7 @@ export async function GET(_req: NextRequest) {
                         COUNT(*) AS count,
                         COALESCE(SUM(size_bytes), 0) AS size_bytes
                      FROM email_messages
-                     WHERE user_id = $1
+                     WHERE user_id = $1 AND ${NOT_TRASHED}
                      GROUP BY DATE_TRUNC('month', date), category
                      ORDER BY month DESC
                      LIMIT 100`,
