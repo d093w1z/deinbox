@@ -8,6 +8,7 @@ import {
     getMessages,
     gmailMessage,
     httpError,
+    insertMessage,
 } from '../../test/helpers';
 import { db } from '@/lib/db';
 import { decrypt } from '@/lib/encryption';
@@ -172,5 +173,55 @@ describe('incremental sync', () => {
             status: 'completed',
             job_type: 'full_sync',
         });
+    });
+
+    it('applies label changes made in gmail', async () => {
+        const user = await createUser({ historyId: '100' });
+        const job = await createJob(user.id, 'incremental_sync');
+        await insertMessage(user.id, 'read', {
+            labels: ['INBOX', 'UNREAD', 'CATEGORY_SOCIAL'],
+            category: 'social',
+        });
+        await insertMessage(user.id, 'trashed');
+        const change = (id: string, ...labelIds: string[]) => [
+            { message: { id }, labelIds },
+        ];
+        const gmail = fakeGmail({
+            history: () => ({
+                data: {
+                    historyId: '900',
+                    history: [
+                        {
+                            labelsRemoved: change(
+                                'read',
+                                'UNREAD',
+                                'CATEGORY_SOCIAL',
+                            ),
+                        },
+                        { labelsAdded: change('read', 'STARRED') },
+                        {
+                            labelsAdded: change('trashed', 'TRASH'),
+                            labelsRemoved: change('trashed', 'INBOX'),
+                        },
+                        { labelsRemoved: change('restored', 'TRASH') },
+                    ],
+                },
+            }),
+        });
+
+        await sync.performIncrementalSync(user.id, job);
+
+        const messages = await getMessages(user.id);
+        expect(messages).toMatchObject([
+            { gmail_message_id: 'read', category: 'primary' },
+            { gmail_message_id: 'restored', labels: ['INBOX'] },
+            { gmail_message_id: 'trashed', labels: ['TRASH'] },
+        ]);
+        expect(messages[0]).toMatchObject({
+            is_unread: false,
+            is_starred: true,
+        });
+        expect([...messages[0].labels].sort()).toEqual(['INBOX', 'STARRED']);
+        expect(gmail.get).toHaveBeenCalledTimes(1);
     });
 });

@@ -367,34 +367,44 @@ export class EmailSyncService {
                 [changes.length, jobId],
             );
 
+            // One message often shows up in several history records.
+            const fetched = new Set<string>();
+            const fetchOnce = async (id: string) => {
+                if (fetched.has(id)) return true;
+                fetched.add(id);
+                return this.fetchAndStoreMessage(ctx, id);
+            };
+
             for (const change of changes) {
                 await this.checkCancelled(jobId);
 
-                // Handle added messages
-                if (change.messagesAdded) {
-                    for (const added of change.messagesAdded) {
-                        const ok = await this.fetchAndStoreMessage(
-                            ctx,
-                            added.message!.id!,
-                        );
-                        if (!ok) failedMessages++;
-                    }
+                for (const { message } of change.messagesAdded ?? []) {
+                    if (!(await fetchOnce(message!.id!))) failedMessages++;
                 }
 
-                // Handle deleted messages
-                if (change.messagesDeleted) {
-                    for (const deleted of change.messagesDeleted) {
-                        await db.query(
-                            'DELETE FROM email_messages WHERE user_id = $1 AND gmail_message_id = $2',
-                            [userId, deleted.message!.id!],
-                        );
-                    }
+                for (const { message } of change.messagesDeleted ?? []) {
+                    await db.query(
+                        'DELETE FROM email_messages WHERE user_id = $1 AND gmail_message_id = $2',
+                        [userId, message!.id!],
+                    );
                 }
 
-                // Handle label changes
-                if (change.labelsAdded || change.labelsRemoved) {
-                    // Update labels for affected messages
-                    await this.updateMessageLabels(userId, change);
+                for (const [records, add] of [
+                    [change.labelsAdded, true],
+                    [change.labelsRemoved, false],
+                ] as const) {
+                    for (const { message, labelIds } of records ?? []) {
+                        const known = await this.applyLabelChange(
+                            userId,
+                            message!.id!,
+                            labelIds ?? [],
+                            add,
+                        );
+                        // E.g. restored from Trash, which full syncs skip.
+                        if (!known && !(await fetchOnce(message!.id!))) {
+                            failedMessages++;
+                        }
+                    }
                 }
 
                 processedCount++;
@@ -405,6 +415,8 @@ export class EmailSyncService {
                     processedCount,
                 );
             }
+
+            await this.computeSenderStats(userId);
 
             if (failedMessages > 0) {
                 // Deliberately don't advance history_id here: leaving it
@@ -605,7 +617,9 @@ export class EmailSyncService {
                 ON CONFLICT (user_id, gmail_message_id) DO UPDATE SET
                     labels = EXCLUDED.labels,
                     is_unread = EXCLUDED.is_unread,
-                    is_starred = EXCLUDED.is_starred`,
+                    is_starred = EXCLUDED.is_starred,
+                    is_important = EXCLUDED.is_important,
+                    category = EXCLUDED.category`,
                 [
                     ctx.userId,
                     message.id,
@@ -755,10 +769,38 @@ export class EmailSyncService {
         // Implementation for storing attachment metadata
     }
 
-    private async updateMessageLabels(
-        _userId: string,
-        _change: gmail_v1.Schema$History,
-    ): Promise<void> {
-        // Implementation for updating message labels
+    // Returns false if we don't have the message.
+    private async applyLabelChange(
+        userId: string,
+        messageId: string,
+        labels: string[],
+        add: boolean,
+    ): Promise<boolean> {
+        const result = await db.query(
+            `UPDATE email_messages m
+             SET labels = n.labels,
+                 is_unread = 'UNREAD' = ANY(n.labels),
+                 is_starred = 'STARRED' = ANY(n.labels),
+                 is_important = 'IMPORTANT' = ANY(n.labels),
+                 category = CASE
+                     WHEN 'CATEGORY_SOCIAL' = ANY(n.labels) THEN 'social'
+                     WHEN 'CATEGORY_PROMOTIONS' = ANY(n.labels) THEN 'promotions'
+                     WHEN 'CATEGORY_UPDATES' = ANY(n.labels) THEN 'updates'
+                     WHEN 'CATEGORY_FORUMS' = ANY(n.labels) THEN 'forums'
+                     ELSE 'primary'
+                 END
+             FROM (
+                 SELECT id, ARRAY(
+                     SELECT unnest(labels) EXCEPT SELECT unnest($3::text[])
+                     UNION ALL
+                     SELECT unnest($3::text[]) WHERE $4
+                 ) AS labels
+                 FROM email_messages
+                 WHERE user_id = $1 AND gmail_message_id = $2
+             ) n
+             WHERE m.id = n.id`,
+            [userId, messageId, labels, add],
+        );
+        return result.rowCount !== 0;
     }
 }
