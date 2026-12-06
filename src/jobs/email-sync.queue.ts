@@ -47,7 +47,8 @@ export async function enqueueSyncJob(
         { userId, syncType, syncJobId },
         {
             priority,
-            jobId: `${userId}-${syncType}-${Date.now()}`, // Prevent duplicate jobs
+            // Same id as the sync_jobs row, so one can be found from the other.
+            jobId: syncJobId,
         },
     );
 }

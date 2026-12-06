@@ -9,14 +9,12 @@ CREATE TABLE users (
     refresh_token_encrypted TEXT,
     history_id BIGINT, -- Gmail history ID for incremental sync
     last_sync_at TIMESTAMP,
-    sync_status VARCHAR(50) DEFAULT 'pending', -- pending, syncing, completed, failed
     total_emails INTEGER DEFAULT 0,
     created_at TIMESTAMP DEFAULT NOW(),
     updated_at TIMESTAMP DEFAULT NOW()
 );
 
 CREATE INDEX idx_users_email ON users(email);
-CREATE INDEX idx_users_sync_status ON users(sync_status);
 
 -- Email messages table (denormalized for analysis performance)
 CREATE TABLE email_messages (
@@ -95,8 +93,8 @@ CREATE INDEX idx_attachments_size ON email_attachments(size_bytes DESC);
 CREATE TABLE sync_jobs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    job_type VARCHAR(50) NOT NULL, -- full_sync, incremental_sync, analysis
-    status VARCHAR(50) DEFAULT 'pending', -- pending, processing, completed, failed
+    job_type VARCHAR(50) NOT NULL, -- full_sync, incremental_sync, suggestions
+    status VARCHAR(50) DEFAULT 'pending', -- pending, processing, completed, failed, cancelled
     progress INTEGER DEFAULT 0, -- Percentage 0-100
     total_items INTEGER,
     processed_items INTEGER DEFAULT 0,

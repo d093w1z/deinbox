@@ -15,11 +15,6 @@ export const UserSchema = z.object({
     // PostgreSQL TIMESTAMP maps to Date objects in most drivers
     last_sync_at: z.coerce.date().nullable().optional(),
 
-    // Enforcing the specific status strings allowed in your comment
-    sync_status: z
-        .enum(['pending', 'syncing', 'completed', 'failed'])
-        .default('pending'),
-
     total_emails: z.number().int().nonnegative().default(0),
 
     created_at: z.coerce.date().default(() => new Date()),

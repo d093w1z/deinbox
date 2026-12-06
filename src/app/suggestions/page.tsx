@@ -47,7 +47,7 @@ interface SuggestionsResult {
 
 interface Job {
     id: string;
-    status: 'pending' | 'processing' | 'completed' | 'failed';
+    status: 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled';
     progress: number;
     total_items: number | null;
     processed_items: number;
@@ -246,8 +246,7 @@ export default function SuggestionsPage() {
     // Poll while a job is actively running, so a fresh result (or one
     // triggered automatically after a sync) shows up without a refresh.
     useEffect(() => {
-        if (!job || job.status === 'completed' || job.status === 'failed')
-            return;
+        if (job?.status !== 'pending' && job?.status !== 'processing') return;
         const id = setInterval(() => void fetchStatus(), 5000);
         return () => clearInterval(id);
     }, [job, fetchStatus]);

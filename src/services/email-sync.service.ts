@@ -271,7 +271,7 @@ export class EmailSyncService {
                 // refresh failure partway through, or requests that
                 // exhausted their retries). Reflect that honestly instead
                 // of marking the sync 'completed' — a caller checking
-                // sync_status needs to know the data is incomplete.
+                // the job needs to know the data is incomplete.
                 statusAlreadyFinalized = true;
                 const progress =
                     messageIds.length > 0
@@ -280,8 +280,8 @@ export class EmailSyncService {
                 const message = `${failed} of ${messageIds.length} messages failed to sync`;
 
                 await db.query(
-                    'UPDATE users SET sync_status = $1, last_sync_at = NOW(), total_emails = $2, history_id = COALESCE($3, history_id) WHERE id = $4',
-                    ['failed', succeeded, startHistoryId, userId],
+                    'UPDATE users SET last_sync_at = NOW(), total_emails = $1, history_id = COALESCE($2, history_id) WHERE id = $3',
+                    [succeeded, startHistoryId, userId],
                 );
                 await updateJobStatus(
                     jobId,
@@ -299,8 +299,8 @@ export class EmailSyncService {
             // lets the next sync go incremental instead of re-listing and
             // re-fetching everything from scratch again.
             await db.query(
-                'UPDATE users SET sync_status = $1, last_sync_at = NOW(), total_emails = $2, history_id = COALESCE($3, history_id) WHERE id = $4',
-                ['completed', messageIds.length, startHistoryId, userId],
+                'UPDATE users SET last_sync_at = NOW(), total_emails = $1, history_id = COALESCE($2, history_id) WHERE id = $3',
+                [messageIds.length, startHistoryId, userId],
             );
 
             await updateJobStatus(jobId, 'completed', 100, messageIds.length);
@@ -322,10 +322,6 @@ export class EmailSyncService {
                     0,
                     undefined,
                     (error as Error).message,
-                );
-                await db.query(
-                    'UPDATE users SET sync_status = $1 WHERE id = $2',
-                    ['failed', userId],
                 );
             }
             throw error;
@@ -438,11 +434,6 @@ export class EmailSyncService {
                 // the messages that failed this time.
                 statusAlreadyFinalized = true;
                 const message = `${failedMessages} of ${changes.length} changes failed to sync`;
-
-                await db.query(
-                    'UPDATE users SET sync_status = $1 WHERE id = $2',
-                    ['failed', userId],
-                );
                 await updateJobStatus(
                     jobId,
                     'failed',
@@ -455,8 +446,8 @@ export class EmailSyncService {
 
             // Update history ID
             await db.query(
-                'UPDATE users SET sync_status = $1, history_id = $2, last_sync_at = NOW() WHERE id = $3',
-                ['completed', historyId, userId],
+                'UPDATE users SET history_id = $1, last_sync_at = NOW() WHERE id = $2',
+                [historyId, userId],
             );
 
             await updateJobStatus(jobId, 'completed', 100, changes.length);
@@ -475,10 +466,6 @@ export class EmailSyncService {
                     0,
                     undefined,
                     (error as Error).message,
-                );
-                await db.query(
-                    'UPDATE users SET sync_status = $1 WHERE id = $2',
-                    ['failed', userId],
                 );
             }
             throw error;

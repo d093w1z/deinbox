@@ -46,11 +46,6 @@ export async function POST(_req: NextRequest) {
             );
         }
 
-        await db.query('UPDATE users SET sync_status = $1 WHERE id = $2', [
-            'cancelled',
-            userId,
-        ]);
-
         return NextResponse.json({
             success: true,
             jobId: jobResult.rows[0].id,

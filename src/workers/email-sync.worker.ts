@@ -1,13 +1,9 @@
 // workers/email-sync.worker.ts
-import {
-    emailSyncQueue,
-    enqueueSyncJob,
-    PRIORITY,
-} from '../jobs/email-sync.queue';
+import { emailSyncQueue, PRIORITY } from '../jobs/email-sync.queue';
+import { startJob } from '../jobs/start-job';
 import { EmailSyncService } from '../services/email-sync.service';
-import { SyncCancelledError } from '../lib/sync-job';
+import { SyncCancelledError, updateJobStatus } from '../lib/sync-job';
 import { SuggestionsService } from '../services/suggestions.service';
-import { db } from '../lib/db';
 
 const syncService = new EmailSyncService();
 const suggestionsService = new SuggestionsService();
@@ -40,21 +36,9 @@ async function start() {
             // stay current without the user having to remember to.
             if (syncType === 'full' || syncType === 'incremental') {
                 try {
-                    const jobResult = await db.query<{ id: string }>(
-                        `INSERT INTO sync_jobs (user_id, job_type, status)
-                         VALUES ($1, 'suggestions', 'pending') RETURNING id`,
-                        [userId],
-                    );
-                    await enqueueSyncJob(
-                        userId,
-                        'suggestions',
-                        jobResult.rows[0].id,
-                        PRIORITY.LOW,
-                    );
+                    await startJob(userId, 'suggestions', PRIORITY.LOW);
                 } catch (error) {
-                    // Non-fatal: the sync itself succeeded. Most likely
-                    // cause is the one-active-job-per-user unique index
-                    // (a suggestions run is already queued/in progress).
+                    // Non-fatal: the sync itself succeeded.
                     console.warn(
                         `[sync ${syncJobId}] could not queue follow-up suggestions job:`,
                         error instanceof Error ? error.message : error,
@@ -91,6 +75,15 @@ async function start() {
         console.error(
             `[sync ${job.data.syncJobId}] queue: failed - ${err.message}`,
         );
+        // Usually recorded already, but not if the queue gave up on a job
+        // whose worker kept crashing.
+        updateJobStatus(
+            job.data.syncJobId,
+            'failed',
+            0,
+            undefined,
+            err.message,
+        ).catch(console.error);
     });
 
     emailSyncQueue.on('stalled', (job) => {
