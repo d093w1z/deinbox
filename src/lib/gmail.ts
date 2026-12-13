@@ -3,7 +3,7 @@ import { google } from 'googleapis';
 import { getServerSession } from 'next-auth';
 
 import { authOptions } from './auth';
-import { getCacheService } from './redis';
+import { getCacheService, userCacheKey } from './redis';
 import type { UnsubscribeInfo } from '@/types/UnsubscribeInfo';
 import { mapGmailError } from './gmail-error';
 import { parseUnsubscribeHeaders } from './unsubscribe';
@@ -45,7 +45,7 @@ class GmailService {
     }
 
     private getCacheKey(prefix: string, ...parts: string[]): string {
-        return `gmail:${this.userId}:${prefix}:${parts.join(':')}`;
+        return userCacheKey(this.userId, 'gmail', prefix, ...parts);
     }
 
     // Our OAuth scope is gmail.modify, not the full-account

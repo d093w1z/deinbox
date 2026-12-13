@@ -6,36 +6,38 @@ if (!process.env.REDIS_URL) {
 }
 
 let client: RedisClientType | null = null;
-let redisEnabled = true;
 
-export function getRedis(): RedisClientType | null {
-    if (!redisEnabled) return null;
+function getRedis(): RedisClientType {
+    if (client) return client;
 
-    if (!client) {
-        client = createClient({
-            url: process.env.REDIS_URL,
-            socket: {
-                connectTimeout: 2000, // Fail fast
-            },
-        });
+    client = createClient({
+        url: process.env.REDIS_URL,
+        socket: {
+            connectTimeout: 2000, // Fail fast
+            reconnectStrategy: (retries) => Math.min(2 ** retries * 100, 30000),
+        },
+    });
 
-        client.on('error', (err) => {
-            console.error('Redis Client Error:', err);
-
-            // Disable redis after first failure to stop infinite loop
-            redisEnabled = false;
-        });
-
-        client
-            .connect()
-            .then(() => console.log('Redis connected'))
-            .catch((err) => {
-                console.error('Redis initial connect failed:', err);
-                redisEnabled = false;
-            });
-    }
+    // The client reconnects by itself and emits an error per attempt, so
+    // only log the first one of each outage.
+    let down = false;
+    client.on('error', (err) => {
+        if (!down) console.error('Redis unavailable, caching is off:', err);
+        down = true;
+    });
+    client.on('ready', () => {
+        console.log('Redis connected');
+        down = false;
+    });
+    client.connect().catch(() => {}); // Reported by the error handler
 
     return client;
+}
+
+// Everything cached for a user lives under this prefix, which is what
+// invalidateUserCache clears.
+export function userCacheKey(email: string, ...parts: string[]): string {
+    return ['user', email, ...parts].join(':');
 }
 
 export function getCacheService() {
@@ -43,14 +45,13 @@ export function getCacheService() {
 
     return {
         async get<T>(key: string): Promise<T | null> {
-            if (!redis || !redisEnabled) return null;
+            if (!redis.isReady) return null;
 
             try {
                 const data = await redis.get(key);
                 return data ? (JSON.parse(data) as T) : null;
             } catch (err) {
                 console.error('Redis GET error:', err);
-                redisEnabled = false;
                 return null;
             }
         },
@@ -60,18 +61,17 @@ export function getCacheService() {
             data: unknown,
             ttlSeconds = 3600,
         ): Promise<void> {
-            if (!redis || !redisEnabled) return;
+            if (!redis.isReady) return;
 
             try {
                 await redis.setEx(key, ttlSeconds, JSON.stringify(data));
             } catch (err) {
                 console.error('Redis SET error:', err);
-                redisEnabled = false;
             }
         },
 
         async del(key: string): Promise<void> {
-            if (!redis || !redisEnabled) return;
+            if (!redis.isReady) return;
 
             try {
                 await redis.del(key);
@@ -81,10 +81,11 @@ export function getCacheService() {
         },
 
         async invalidateUserCache(email: string): Promise<void> {
-            if (!redis || !redisEnabled) return;
+            if (!redis.isReady) return;
 
             try {
-                const pattern = `*${email}*`;
+                const escaped = email.replace(/[*?[\]\\]/g, '\\$&');
+                const pattern = userCacheKey(escaped, '*');
                 let cursor = '0';
 
                 do {

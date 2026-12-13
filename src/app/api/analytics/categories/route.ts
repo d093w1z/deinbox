@@ -1,6 +1,6 @@
 import { db } from '@/lib/db';
 import { NOT_TRASHED } from '@/lib/message-row';
-import { getCacheService } from '@/lib/redis';
+import { getCacheService, userCacheKey } from '@/lib/redis';
 import { getServerSession } from 'next-auth';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
@@ -23,7 +23,11 @@ export async function GET(_req: NextRequest) {
     }
 
     const cache = getCacheService();
-    const cacheKey = `analytics:categories:${session.user.email}`;
+    const cacheKey = userCacheKey(
+        session.user.email,
+        'analytics',
+        'categories',
+    );
 
     const cached = await cache.get(cacheKey);
     if (cached) return NextResponse.json(cached);

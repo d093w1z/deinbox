@@ -1,5 +1,7 @@
 // workers/email-sync.worker.ts
 import { emailSyncQueue, PRIORITY } from '../jobs/email-sync.queue';
+import { db } from '../lib/db';
+import { getCacheService } from '../lib/redis';
 import { startJob } from '../jobs/start-job';
 import { EmailSyncService } from '../services/email-sync.service';
 import { SyncCancelledError, updateJobStatus } from '../lib/sync-job';
@@ -30,6 +32,14 @@ async function start() {
             console.log(
                 `[sync ${syncJobId}] finished in ${Date.now() - startedAt}ms`,
             );
+
+            if (syncType !== 'suggestions') {
+                const { rows } = await db.query<{ email: string }>(
+                    'SELECT email FROM users WHERE id = $1',
+                    [userId],
+                );
+                await getCacheService().invalidateUserCache(rows[0].email);
+            }
 
             // A full/incremental sync just changed the data suggestions
             // are based on — regenerate them in the background so they
