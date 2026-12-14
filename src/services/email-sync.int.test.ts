@@ -58,8 +58,9 @@ describe('full sync', () => {
         const user = await createUser();
         const job = await createJob(user.id);
         const gmail = fakeGmail({
-            list: () => ({ data: { messages: ids(30) } }),
+            list: () => ({ data: { messages: ids(400) } }),
             get: async ({ id }) => {
+                await new Promise((resolve) => setTimeout(resolve, 100));
                 if (id === 'm7') {
                     await db.query(
                         `UPDATE sync_jobs SET status = 'cancelled' WHERE id = $1`,
@@ -75,8 +76,26 @@ describe('full sync', () => {
         );
 
         expect((await getJob(job)).status).toBe('cancelled');
-        expect(gmail.get).toHaveBeenCalledTimes(10);
+        expect(gmail.get.mock.calls.length).toBeLessThan(250);
         expect(await getHistoryId(user.id)).toBeNull();
+    });
+
+    it('gives failed messages a second try at the end', async () => {
+        const user = await createUser();
+        const job = await createJob(user.id);
+        const failOnce = new Set(['m3']);
+        fakeGmail({
+            list: () => ({ data: { messages: ids(20) } }),
+            get: ({ id }) => {
+                if (failOnce.delete(id)) throw httpError(500);
+                return gmailMessage(id);
+            },
+        });
+
+        await sync.performFullSync(user.id, job);
+
+        expect((await getJob(job)).status).toBe('completed');
+        expect(await getMessages(user.id)).toHaveLength(20);
     });
 
     it('treats a message deleted during the sync as gone, not failed', async () => {

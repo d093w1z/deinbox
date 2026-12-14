@@ -67,6 +67,11 @@ interface SyncUser {
     history_id: string | null;
 }
 
+// Leaves out the message bodies, which we don't store. Filenames are how we
+// tell whether there are attachments.
+const MESSAGE_FIELDS =
+    'id,threadId,labelIds,snippet,sizeEstimate,internalDate,payload(headers,parts/filename)';
+
 // Everything needed to talk to Gmail for one job. The worker runs several
 // jobs at once, so none of this can live on the service itself.
 interface SyncContext {
@@ -86,9 +91,10 @@ function createContext(userId: string, user: SyncUser): SyncContext {
 }
 
 export class EmailSyncService {
-    private batchSize = 500; // Process in batches
-    private concurrency = 5; // Parallel API requests
-    private maxRetries = 4;
+    private concurrency = 15; // Parallel API requests
+    private progressIntervalMs = 1000;
+    // Backing off adds up to about a minute, as Gmail's quota is per minute.
+    private maxRetries = 6;
 
     // Several in-flight requests can hit a 401 around the same time, but
     // only one refresh should go out.
@@ -141,7 +147,10 @@ export class EmailSyncService {
                 ) {
                     throw error;
                 }
-                const delayMs = 1000 * 2 ** attempt;
+                // Jitter, so parallel requests don't all come back at once.
+                const delayMs = Math.round(
+                    1000 * 2 ** attempt * (0.75 + Math.random() / 2),
+                );
                 attempt++;
                 console.warn(
                     `[sync] ${summarizeError(error)}, retrying in ${delayMs}ms (attempt ${attempt}/${this.maxRetries})`,
@@ -245,8 +254,8 @@ export class EmailSyncService {
                 [messageIds.length, jobId],
             );
 
-            // Step 2: Batch fetch message details (with concurrency control)
-            const { succeeded, failed } = await this.batchFetchAndStore(
+            // Step 2: Fetch message details
+            const { succeeded, failed } = await this.fetchAndStoreAll(
                 ctx,
                 messageIds,
                 jobId,
@@ -515,62 +524,87 @@ export class EmailSyncService {
         return { changes, historyId };
     }
 
-    private async batchFetchAndStore(
+    private async fetchAndStoreAll(
         ctx: SyncContext,
         messageIds: string[],
         jobId: string,
     ): Promise<{ succeeded: number; failed: number }> {
-        const chunks = this.chunkArray(messageIds, this.batchSize);
-        let processedTotal = 0;
-        let succeeded = 0;
-        let failed = 0;
-
+        const total = messageIds.length;
         console.log(
-            `[sync ${jobId}] fetching ${messageIds.length} messages (concurrency=${this.concurrency})`,
+            `[sync ${jobId}] fetching ${total} messages (concurrency=${this.concurrency})`,
         );
 
-        for (const chunk of chunks) {
-            // Process with a real concurrency limit: each sub-chunk of
-            // `concurrency` requests is awaited before the next one starts,
-            // instead of firing every sub-chunk in the batch at once (which
-            // used to burst hundreds of concurrent requests and blow
-            // through Gmail's per-minute quota).
-            for (const subChunk of this.chunkArray(chunk, this.concurrency)) {
-                await this.checkCancelled(jobId);
+        let processed = 0;
+        let lastReport = Date.now();
+        // Also how a cancelled job gets noticed: the update throws.
+        const report = () =>
+            updateJobStatus(
+                jobId,
+                'processing',
+                50 + Math.floor((processed / total) * 40), // 50-90%
+                processed,
+            );
 
-                const results = await Promise.all(
-                    subChunk.map((id) => this.fetchAndStoreMessage(ctx, id)),
-                );
-                succeeded += results.filter(Boolean).length;
-                failed += results.filter((ok) => !ok).length;
-                processedTotal += subChunk.length;
-
-                // Write progress after every sub-chunk (~concurrency
-                // items), not once per 500-item chunk. A 500-item chunk
-                // can take well over a minute, and the frontend polls
-                // every 5s — updating only once per chunk meant most
-                // polls saw an unchanged processed_items, making the
-                // live rate/ETA compute a zero delta and show as blank.
-                const progress =
-                    50 + Math.floor((processedTotal / messageIds.length) * 40); // 50-90%
-                await updateJobStatus(
-                    jobId,
-                    'processing',
-                    progress,
-                    processedTotal,
-                );
+        let failed = await this.fetchPool(ctx, messageIds, async () => {
+            processed++;
+            if (processed % 500 === 0) {
+                console.log(`[sync ${jobId}] progress ${processed}/${total}`);
             }
+            if (Date.now() - lastReport >= this.progressIntervalMs) {
+                lastReport = Date.now();
+                await report();
+            }
+        });
+        if (total > 0) await report();
 
-            console.log(
-                `[sync ${jobId}] progress ${processedTotal}/${messageIds.length} (${succeeded} ok, ${failed} failed)`,
+        if (failed.length > 0) {
+            // Later syncs only look at changes, so this is the last chance
+            // to pick these up.
+            console.log(`[sync ${jobId}] retrying ${failed.length} messages`);
+            failed = await this.fetchPool(ctx, failed, () =>
+                this.checkCancelled(jobId),
             );
         }
 
         console.log(
-            `[sync ${jobId}] fetch complete: ${succeeded} succeeded, ${failed} failed of ${messageIds.length}`,
+            `[sync ${jobId}] fetch complete: ${total - failed.length} succeeded, ${failed.length} failed of ${total}`,
         );
+        return { succeeded: total - failed.length, failed: failed.length };
+    }
 
-        return { succeeded, failed };
+    // Keeps `concurrency` requests going at all times, rather than waiting
+    // for the slowest of each group. Returns the ids that failed.
+    private async fetchPool(
+        ctx: SyncContext,
+        messageIds: string[],
+        onDone: () => Promise<void>,
+    ): Promise<string[]> {
+        const failed: string[] = [];
+        const queue = messageIds.values();
+        let stopped = false;
+
+        const run = async () => {
+            for (const id of queue) {
+                if (stopped) return;
+                try {
+                    if (!(await this.fetchAndStoreMessage(ctx, id))) {
+                        failed.push(id);
+                    }
+                    await onDone();
+                } catch (error) {
+                    stopped = true;
+                    throw error;
+                }
+            }
+        };
+
+        // Let requests already under way finish before reporting an error.
+        const results = await Promise.allSettled(
+            Array.from({ length: this.concurrency }, run),
+        );
+        const error = results.find((r) => r.status === 'rejected');
+        if (error) throw error.reason;
+        return failed;
     }
 
     private async fetchAndStoreMessage(
@@ -583,6 +617,7 @@ export class EmailSyncService {
                     userId: 'me',
                     id: messageId,
                     format: 'full',
+                    fields: MESSAGE_FIELDS,
                 }),
             );
             const headers = message.payload?.headers || [];
@@ -716,14 +751,6 @@ export class EmailSyncService {
              )`,
             [userId],
         );
-    }
-
-    private chunkArray<T>(array: T[], size: number): T[][] {
-        const chunks: T[][] = [];
-        for (let i = 0; i < array.length; i += size) {
-            chunks.push(array.slice(i, i + size));
-        }
-        return chunks;
     }
 
     private hasAttachment(payload: gmail_v1.Schema$MessagePart): boolean {
