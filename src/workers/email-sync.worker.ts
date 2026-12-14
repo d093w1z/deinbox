@@ -11,7 +11,34 @@ const syncService = new EmailSyncService();
 const suggestionsService = new SuggestionsService();
 
 async function start() {
-    // Process jobs
+    // Event listeners
+    emailSyncQueue.on('completed', (job) => {
+        console.log(`[sync ${job.data.syncJobId}] queue: completed`);
+    });
+
+    emailSyncQueue.on('failed', (job, err) => {
+        console.error(
+            `[sync ${job.data.syncJobId}] queue: failed - ${err.message}`,
+        );
+        // Usually recorded already, but not if the queue gave up on a job
+        // whose worker kept crashing.
+        updateJobStatus(
+            job.data.syncJobId,
+            'failed',
+            0,
+            undefined,
+            err.message,
+        ).catch(console.error);
+    });
+
+    emailSyncQueue.on('stalled', (job) => {
+        console.warn(`Sync job ${job.data.syncJobId} stalled`);
+    });
+
+    await emailSyncQueue.isReady();
+    console.log('Email sync worker started');
+
+    // Only settles when the queue is closed, so nothing can come after it.
     await emailSyncQueue.process(5, async (job) => {
         const { userId, syncType, syncJobId } = job.data;
         const startedAt = Date.now();
@@ -75,32 +102,6 @@ async function start() {
             throw error;
         }
     });
-
-    // Event listeners
-    emailSyncQueue.on('completed', (job) => {
-        console.log(`[sync ${job.data.syncJobId}] queue: completed`);
-    });
-
-    emailSyncQueue.on('failed', (job, err) => {
-        console.error(
-            `[sync ${job.data.syncJobId}] queue: failed - ${err.message}`,
-        );
-        // Usually recorded already, but not if the queue gave up on a job
-        // whose worker kept crashing.
-        updateJobStatus(
-            job.data.syncJobId,
-            'failed',
-            0,
-            undefined,
-            err.message,
-        ).catch(console.error);
-    });
-
-    emailSyncQueue.on('stalled', (job) => {
-        console.warn(`Sync job ${job.data.syncJobId} stalled`);
-    });
-
-    console.log('Email sync worker started');
 }
 
 void start();
