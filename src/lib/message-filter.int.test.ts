@@ -15,11 +15,20 @@ describe('resolveFilteredMessageIds', () => {
         const find = async (params: MessageFilterParams) =>
             (await resolveFilteredMessageIds(id, params)).sort();
 
-        expect(await find({})).toEqual(['inbox']);
+        expect(await find({ days: '36500' })).toEqual(['inbox']);
         expect(await find({ ids: ['inbox', 'trash', 'someone-else'] })).toEqual(
             ['inbox'],
         );
         expect(await find({ label: 'TRASH' })).toEqual(['trash']);
         expect(await find({ q: 'label:spam' })).toEqual(['spam']);
+    });
+
+    it('matches nothing when the filter adds no condition', async () => {
+        const { id } = await createUser();
+        await insertMessage(id, 'inbox', { labels: ['INBOX'] });
+
+        expect(await resolveFilteredMessageIds(id, { q: 'from:""' })).toEqual(
+            [],
+        );
     });
 });

@@ -1,3 +1,4 @@
+import { MAX_BULK_IDS } from '@/lib/bulk-action-schema';
 import { db } from '@/lib/db';
 import { NOT_TRASHED } from '@/lib/message-row';
 import { getCacheService } from '@/lib/redis';
@@ -164,19 +165,24 @@ export async function buildMessageFilter(
 // the "select all N matching this filter" bulk action path, capped at a
 // safety ceiling so a runaway filter can't try to bulk-act on an entire
 // mailbox in one call.
-const MAX_FILTER_RESOLVE = 20000;
-
 export async function resolveFilteredMessageIds(
     userId: string,
     params: MessageFilterParams,
 ): Promise<string[]> {
     const { conditions, values } = await buildMessageFilter(userId, params);
 
+    // Some values add no condition at all (from:"" in the search box), and
+    // acting on the whole mailbox is never what was asked for.
+    const narrows = conditions.some(
+        (c) => c !== 'user_id = $1' && c !== NOT_TRASHED,
+    );
+    if (!narrows) return [];
+
     const result = await db.query<{ gmail_message_id: string }>(
         `SELECT gmail_message_id
          FROM email_messages
          WHERE ${conditions.join(' AND ')}
-         LIMIT ${MAX_FILTER_RESOLVE}`,
+         LIMIT ${MAX_BULK_IDS}`,
         values,
     );
 

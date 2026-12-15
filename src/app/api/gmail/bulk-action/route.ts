@@ -1,7 +1,8 @@
 import { authOptions } from '@/lib/auth';
+import type { BulkAction } from '@/lib/bulk-action-schema';
+import { BulkActionSchema } from '@/lib/bulk-action-schema';
 import { db } from '@/lib/db';
 import { getGmailService } from '@/lib/gmail';
-import type { MessageFilterParams } from '@/lib/message-filter';
 import { resolveFilteredMessageIds } from '@/lib/message-filter';
 import { getCacheService } from '@/lib/redis';
 import { EmailSyncService } from '@/services/email-sync.service';
@@ -11,7 +12,6 @@ import { NextResponse } from 'next/server';
 
 const emailSyncService = new EmailSyncService();
 
-type BulkAction = 'delete' | 'archive' | 'undelete' | 'unarchive';
 type BulkGmailMethod =
     | 'deleteMessages'
     | 'undeleteMessages'
@@ -46,34 +46,22 @@ const ACTIONS: Record<
     },
 };
 
-interface BulkActionBody {
-    action?: string;
-    messageIds?: unknown;
-    // "Select all N matching this filter" — resolved into a concrete id
-    // list server-side (below) instead of the client having to fetch and
-    // hold every matching id itself just to send it back.
-    filter?: MessageFilterParams;
-}
-
 export async function POST(req: NextRequest) {
     const session = await getServerSession(authOptions);
     if (!session?.user?.email) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = (await req.json()) as BulkActionBody;
-    const { action, messageIds: requestedIds, filter } = body;
-
-    if (
-        !action ||
-        !(action in ACTIONS) ||
-        (!Array.isArray(requestedIds) && !filter)
-    ) {
+    const parsed = BulkActionSchema.safeParse(
+        await req.json().catch(() => null),
+    );
+    if (!parsed.success) {
         return NextResponse.json(
             { error: 'Invalid request body' },
             { status: 400 },
         );
     }
+    const { action, messageIds: requestedIds, filter } = parsed.data;
 
     const userResult = await db.query<{ id: string }>(
         'SELECT id FROM users WHERE email = $1',
@@ -86,7 +74,7 @@ export async function POST(req: NextRequest) {
 
     const messageIds = filter
         ? await resolveFilteredMessageIds(userId, filter)
-        : (requestedIds as string[]);
+        : requestedIds!;
 
     if (messageIds.length === 0) {
         return NextResponse.json({
@@ -96,7 +84,7 @@ export async function POST(req: NextRequest) {
         });
     }
 
-    const { gmail: gmailMethod, labelSql } = ACTIONS[action as BulkAction];
+    const { gmail: gmailMethod, labelSql } = ACTIONS[action];
     const gmail = await getGmailService();
     await gmail[gmailMethod](messageIds);
 
