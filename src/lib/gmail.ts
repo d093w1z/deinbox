@@ -3,6 +3,8 @@ import { google } from 'googleapis';
 import { getServerSession } from 'next-auth';
 
 import { authOptions } from './auth';
+import { db } from './db';
+import { decrypt } from './encryption';
 import { getCacheService, userCacheKey } from './redis';
 import type { UnsubscribeInfo } from '@/types/UnsubscribeInfo';
 import { mapGmailError } from './gmail-error';
@@ -219,14 +221,23 @@ class GmailService {
 export async function getGmailService() {
     const session = await getServerSession(authOptions);
 
-    if (!session?.accessToken) {
+    const email = session?.user?.email;
+    if (!email) {
+        throw new Error('Not signed in');
+    }
+
+    // The token stays server-side: sign-in and every refresh (including the
+    // one getServerSession may just have done) write it to the users row.
+    const { rows } = await db.query<{ access_token_encrypted: string | null }>(
+        'SELECT access_token_encrypted FROM users WHERE email = $1',
+        [email],
+    );
+    const encrypted = rows[0]?.access_token_encrypted;
+    if (!encrypted) {
         throw new Error('No access token available');
     }
 
-    // Use user email or ID as cache key identifier
-    const userId = session.user?.email || session.user?.id || 'default';
-
-    return new GmailService(session.accessToken, userId);
+    return new GmailService(decrypt(encrypted), email);
 }
 
 export { GmailService };

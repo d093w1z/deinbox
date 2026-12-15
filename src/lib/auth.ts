@@ -77,9 +77,6 @@ export const authOptions: NextAuthOptions = {
         },
 
         session({ session, token }) {
-            session.accessToken = token.accessToken;
-            session.expires = token.accessTokenExpires!;
-
             session.user = {
                 id: token.sub!,
                 name: token.name!,
