@@ -222,7 +222,7 @@ export async function getGmailService() {
     const session = await getServerSession(authOptions);
 
     const email = session?.user?.email;
-    if (!email) {
+    if (!email || session.error) {
         throw new Error('Not signed in');
     }
 

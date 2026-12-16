@@ -1,7 +1,7 @@
 import type { Session } from 'next-auth';
 import type { JWT } from 'next-auth/jwt';
 import { getServerSession } from 'next-auth';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../test/helpers';
 import { authOptions } from './auth';
 import { db } from './db';
@@ -34,5 +34,31 @@ describe('session', () => {
         });
 
         await expect(getGmailService()).resolves.toBeDefined();
+    });
+});
+
+describe('token refresh', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    const refresh = async (googleError: string) => {
+        vi.stubGlobal(
+            'fetch',
+            vi
+                .fn()
+                .mockResolvedValue(
+                    Response.json({ error: googleError }, { status: 400 }),
+                ),
+        );
+        const token = { refreshToken: 'x', accessTokenExpires: 0 } as JWT;
+        return authOptions.callbacks!.jwt!({ token, account: null } as never);
+    };
+
+    it('asks for a new sign-in only when Google rejects the grant', async () => {
+        expect((await refresh('invalid_grant')).error).toBe(
+            'RefreshAccessTokenError',
+        );
+        expect(
+            (await refresh('temporarily_unavailable')).error,
+        ).toBeUndefined();
     });
 });

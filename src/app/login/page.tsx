@@ -2,11 +2,12 @@
 import React from 'react';
 import { LoginForm } from '@/components/login-form';
 import { useSession } from 'next-auth/react';
-import { redirect } from 'next/navigation';
+import { redirect, useSearchParams } from 'next/navigation';
 import { Logo } from '@/components/logo';
 
 export default function LoginPage() {
     const { status } = useSession();
+    const error = useSearchParams().get('error');
     if (status === 'authenticated') redirect('/sync-status');
     return (
         <div className='bg-muted flex min-h-svh flex-col items-center justify-center gap-6 p-6 md:p-10'>
@@ -17,6 +18,16 @@ export default function LoginPage() {
                     </div>
                     DeInbox
                 </div>
+                {error && (
+                    <p
+                        role='alert'
+                        className='text-destructive text-center text-sm'
+                    >
+                        {error === 'SessionExpired'
+                            ? 'Your Google access expired or was revoked. Please sign in again.'
+                            : 'Sign-in failed. Please try again.'}
+                    </p>
+                )}
                 <LoginForm />
             </div>
         </div>
