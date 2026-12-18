@@ -1,3 +1,4 @@
+import { getUserId } from '@/lib/user-id';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
@@ -11,19 +12,13 @@ export async function POST(_req: NextRequest) {
     }
 
     try {
-        const userResult = await db.query<{ id: string }>(
-            'SELECT id FROM users WHERE email = $1',
-            [session.user.email],
-        );
-
-        if (!userResult.rows[0]) {
+        const userId = await getUserId(session.user.email);
+        if (!userId) {
             return NextResponse.json(
                 { error: 'User not found' },
                 { status: 404 },
             );
         }
-
-        const userId = userResult.rows[0].id;
 
         // Flip status out-of-band; the running sync (if any) polls for
         // this between batches rather than being killed, so data already

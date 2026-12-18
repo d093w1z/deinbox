@@ -1,3 +1,4 @@
+import { getUserId } from '@/lib/user-id';
 import { db } from '@/lib/db';
 import { buildMessageFilter } from '@/lib/message-filter';
 import type { MessageRow } from '@/lib/message-row';
@@ -12,8 +13,6 @@ const MessagesResponseSchema = z.object({
     emails: z.array(EmailSchema),
     total: z.number(),
 });
-
-const UserIdSchema = z.object({ id: z.string().uuid() });
 
 interface MessageRowWithCount extends MessageRow {
     total_count: string;
@@ -55,13 +54,8 @@ export async function GET(req: NextRequest) {
     const sortDir = searchParams.get('dir') === 'asc' ? 'ASC' : 'DESC';
 
     try {
-        const userResult = await db.query(
-            'SELECT id FROM users WHERE email = $1',
-            [session.user.email],
-        );
-        const users = UserIdSchema.array().parse(userResult.rows);
-
-        if (!users[0]) {
+        const userId = await getUserId(session.user.email);
+        if (!userId) {
             return NextResponse.json(
                 { error: 'User not found' },
                 { status: 404 },
@@ -69,7 +63,7 @@ export async function GET(req: NextRequest) {
         }
 
         const { conditions, values: params } = await buildMessageFilter(
-            users[0].id,
+            userId,
             {
                 days,
                 direction,

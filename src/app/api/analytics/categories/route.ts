@@ -1,12 +1,10 @@
+import { getUserId } from '@/lib/user-id';
 import { db } from '@/lib/db';
 import { NOT_TRASHED } from '@/lib/message-row';
 import { getCacheService, userCacheKey } from '@/lib/redis';
 import { getServerSession } from 'next-auth';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-
-const UserIdSchema = z.object({ id: z.string().uuid() });
 
 interface CategoryRow {
     category: string;
@@ -33,13 +31,8 @@ export async function GET(_req: NextRequest) {
     if (cached) return NextResponse.json(cached);
 
     try {
-        const userResult = await db.query(
-            'SELECT id FROM users WHERE email = $1',
-            [session.user.email],
-        );
-        const users = UserIdSchema.array().parse(userResult.rows);
-
-        if (!users[0]) {
+        const userId = await getUserId(session.user.email);
+        if (!userId) {
             return NextResponse.json(
                 { error: 'User not found' },
                 { status: 404 },
@@ -57,7 +50,7 @@ export async function GET(_req: NextRequest) {
              WHERE user_id = $1 AND ${NOT_TRASHED}
              GROUP BY category
              ORDER BY count DESC`,
-            [users[0].id],
+            [userId],
         );
 
         const response = { categories: categories.rows };

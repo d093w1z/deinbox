@@ -1,5 +1,5 @@
+import { getUserId } from '@/lib/user-id';
 import { randomUUID } from 'crypto';
-import { db } from '@/lib/db';
 import { getCacheService } from '@/lib/redis';
 import { getServerSession } from 'next-auth';
 import type { NextRequest } from 'next/server';
@@ -27,11 +27,8 @@ export async function POST(req: NextRequest) {
         const body: unknown = await req.json();
         const { messageIds } = PreviewRequestSchema.parse(body);
 
-        const userResult = await db.query<{ id: string }>(
-            'SELECT id FROM users WHERE email = $1',
-            [session.user.email],
-        );
-        if (!userResult.rows[0]) {
+        const userId = await getUserId(session.user.email);
+        if (!userId) {
             return NextResponse.json(
                 { error: 'User not found' },
                 { status: 404 },
@@ -41,7 +38,7 @@ export async function POST(req: NextRequest) {
         const token = randomUUID();
         await getCacheService().set(
             `email-preview:${token}`,
-            { userId: userResult.rows[0].id, messageIds },
+            { userId: userId, messageIds },
             PREVIEW_TTL_SECONDS,
         );
 

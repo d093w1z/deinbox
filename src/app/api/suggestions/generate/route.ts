@@ -1,4 +1,4 @@
-import { db } from '@/lib/db';
+import { getUserId } from '@/lib/user-id';
 import { PRIORITY } from '@/jobs/email-sync.queue';
 import { startJob } from '@/jobs/start-job';
 import { getServerSession } from 'next-auth';
@@ -12,17 +12,13 @@ export async function POST(_req: NextRequest) {
     }
 
     try {
-        const userResult = await db.query<{ id: string }>(
-            'SELECT id FROM users WHERE email = $1',
-            [session.user.email],
-        );
-        if (!userResult.rows[0]) {
+        const userId = await getUserId(session.user.email);
+        if (!userId) {
             return NextResponse.json(
                 { error: 'User not found' },
                 { status: 404 },
             );
         }
-        const userId = userResult.rows[0].id;
 
         const jobId = await startJob(userId, 'suggestions', PRIORITY.NORMAL);
         if (!jobId) {

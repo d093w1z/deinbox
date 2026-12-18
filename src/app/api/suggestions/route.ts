@@ -1,10 +1,8 @@
+import { getUserId } from '@/lib/user-id';
 import { db } from '@/lib/db';
 import { getServerSession } from 'next-auth';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-
-const UserIdSchema = z.object({ id: z.string().uuid() });
 
 interface CacheRow {
     cache_data: unknown;
@@ -31,19 +29,13 @@ export async function GET(_req: NextRequest) {
     }
 
     try {
-        const userResult = await db.query(
-            'SELECT id FROM users WHERE email = $1',
-            [session.user.email],
-        );
-        const users = UserIdSchema.array().parse(userResult.rows);
-
-        if (!users[0]) {
+        const userId = await getUserId(session.user.email);
+        if (!userId) {
             return NextResponse.json(
                 { error: 'User not found' },
                 { status: 404 },
             );
         }
-        const userId = users[0].id;
 
         const [cacheResult, jobResult] = await Promise.all([
             db.query<CacheRow>(

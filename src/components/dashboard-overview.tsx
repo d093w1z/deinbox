@@ -1,4 +1,5 @@
 import { Badge } from '@/components/ui/badge';
+import { formatBytes } from '@/lib/format-bytes';
 import {
     Card,
     CardContent,
@@ -85,16 +86,6 @@ const QUICK_ACTIONS = [
         icon: IconUsers,
     },
 ] as const;
-
-function formatBytes(bytes: number): string {
-    if (!bytes) return '0 B';
-    const k = 1024;
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return `${(bytes / Math.pow(k, i)).toFixed(1)} ${'BKMG'[i]}B`.replace(
-        'BB',
-        'B',
-    );
-}
 
 export function DashboardOverview({ data }: { data: DashboardOverviewData }) {
     const { overview, topSenders, categoryBreakdown, storageByCategory } = data;

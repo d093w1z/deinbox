@@ -1,5 +1,6 @@
 'use client';
 
+import { formatBytes } from '@/lib/format-bytes';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -57,16 +58,6 @@ function formatDuration(ms: number): string {
     if (h > 0) return `${h}h ${m}m`;
     if (m > 0) return `${m}m ${s}s`;
     return `${s}s`;
-}
-
-function formatBytes(bytes: number): string {
-    if (!bytes) return '0 B';
-    const k = 1024;
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return `${(bytes / Math.pow(k, i)).toFixed(1)} ${'BKMG'[i]}B`.replace(
-        'BB',
-        'B',
-    );
 }
 
 const STATUS_COLORS: Record<string, string> = {

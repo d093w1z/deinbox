@@ -1,5 +1,6 @@
 'use client';
 
+import { formatBytes } from '@/lib/format-bytes';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -32,16 +33,6 @@ interface CategoryGroup {
     unread_count: number;
     total_size_bytes: number;
     message_ids: string[];
-}
-
-function formatBytes(bytes: number): string {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return `${(bytes / Math.pow(k, i)).toFixed(1)} ${'BKMG'[i]}B`.replace(
-        'BB',
-        'B',
-    );
 }
 
 async function bulkAction(

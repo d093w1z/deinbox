@@ -1,3 +1,4 @@
+import { getUserId } from '@/lib/user-id';
 import { authOptions } from '@/lib/auth';
 import type { BulkAction } from '@/lib/bulk-action-schema';
 import { BulkActionSchema } from '@/lib/bulk-action-schema';
@@ -63,11 +64,7 @@ export async function POST(req: NextRequest) {
     }
     const { action, messageIds: requestedIds, filter } = parsed.data;
 
-    const userResult = await db.query<{ id: string }>(
-        'SELECT id FROM users WHERE email = $1',
-        [session.user.email],
-    );
-    const userId = userResult.rows[0]?.id;
+    const userId = await getUserId(session.user.email);
     if (!userId) {
         return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
