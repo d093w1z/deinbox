@@ -1,4 +1,5 @@
 import { getUserId } from '@/lib/user-id';
+import { handleApiError } from '@/app/api/_utils/handle-api-error';
 import { authOptions } from '@/lib/auth';
 import type { BulkAction } from '@/lib/bulk-action-schema';
 import { BulkActionSchema } from '@/lib/bulk-action-schema';
@@ -64,45 +65,52 @@ export async function POST(req: NextRequest) {
     }
     const { action, messageIds: requestedIds, filter } = parsed.data;
 
-    const userId = await getUserId(session.user.email);
-    if (!userId) {
-        return NextResponse.json({ error: 'User not found' }, { status: 404 });
-    }
+    try {
+        const userId = await getUserId(session.user.email);
+        if (!userId) {
+            return NextResponse.json(
+                { error: 'User not found' },
+                { status: 404 },
+            );
+        }
 
-    const messageIds = filter
-        ? await resolveFilteredMessageIds(userId, filter)
-        : requestedIds!;
+        const messageIds = filter
+            ? await resolveFilteredMessageIds(userId, filter)
+            : requestedIds!;
 
-    if (messageIds.length === 0) {
+        if (messageIds.length === 0) {
+            return NextResponse.json({
+                success: true,
+                processed: 0,
+                messageIds: [],
+            });
+        }
+
+        const { gmail: gmailMethod, labelSql } = ACTIONS[action];
+        const gmail = await getGmailService();
+        await gmail[gmailMethod](messageIds);
+
+        const cache = getCacheService();
+        await cache.invalidateUserCache(session.user.email);
+
+        // Keep the synced Postgres copy consistent with the mutation that just
+        // happened against live Gmail, so analytics-backed pages don't show
+        // stale rows until the next scheduled sync.
+        await db.query(
+            `UPDATE email_messages SET labels = ${labelSql} WHERE user_id = $1 AND gmail_message_id = ANY($2)`,
+            [userId, messageIds],
+        );
+        await emailSyncService.computeSenderStats(userId);
+
+        // Returned so the client can offer "Undo" without having to already
+        // know the full id list itself — important for the filter-resolved
+        // path, where it never did.
         return NextResponse.json({
             success: true,
-            processed: 0,
-            messageIds: [],
+            processed: messageIds.length,
+            messageIds,
         });
+    } catch (error) {
+        return handleApiError(error);
     }
-
-    const { gmail: gmailMethod, labelSql } = ACTIONS[action];
-    const gmail = await getGmailService();
-    await gmail[gmailMethod](messageIds);
-
-    const cache = getCacheService();
-    await cache.invalidateUserCache(session.user.email);
-
-    // Keep the synced Postgres copy consistent with the mutation that just
-    // happened against live Gmail, so analytics-backed pages don't show
-    // stale rows until the next scheduled sync.
-    await db.query(
-        `UPDATE email_messages SET labels = ${labelSql} WHERE user_id = $1 AND gmail_message_id = ANY($2)`,
-        [userId, messageIds],
-    );
-    await emailSyncService.computeSenderStats(userId);
-
-    // Returned so the client can offer "Undo" without having to already
-    // know the full id list itself — important for the filter-resolved
-    // path, where it never did.
-    return NextResponse.json({
-        success: true,
-        processed: messageIds.length,
-        messageIds,
-    });
 }

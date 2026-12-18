@@ -2,6 +2,7 @@ import type { gmail_v1 } from 'googleapis';
 import { google } from 'googleapis';
 import { getServerSession } from 'next-auth';
 
+import { AppError } from './app-error';
 import { authOptions } from './auth';
 import { db } from './db';
 import { decrypt } from './encryption';
@@ -93,7 +94,7 @@ class GmailService {
             await this.invalidateMessageCaches();
         } catch (error) {
             console.error('Error restoring messages:', error);
-            throw new Error('Failed to restore messages');
+            mapGmailError(error);
         }
     }
 
@@ -109,7 +110,7 @@ class GmailService {
             await this.invalidateMessageCaches();
         } catch (error) {
             console.error('Error archiving messages:', error);
-            throw new Error('Failed to archive messages');
+            mapGmailError(error);
         }
     }
 
@@ -125,7 +126,7 @@ class GmailService {
             await this.invalidateMessageCaches();
         } catch (error) {
             console.error('Error unarchiving messages:', error);
-            throw new Error('Failed to unarchive messages');
+            mapGmailError(error);
         }
     }
 
@@ -223,7 +224,7 @@ export async function getGmailService() {
 
     const email = session?.user?.email;
     if (!email || session.error) {
-        throw new Error('Not signed in');
+        throw new AppError('TOKEN_EXPIRED', 'Please sign in again', 401);
     }
 
     // The token stays server-side: sign-in and every refresh (including the
@@ -234,7 +235,7 @@ export async function getGmailService() {
     );
     const encrypted = rows[0]?.access_token_encrypted;
     if (!encrypted) {
-        throw new Error('No access token available');
+        throw new AppError('TOKEN_EXPIRED', 'Please sign in again', 401);
     }
 
     return new GmailService(decrypt(encrypted), email);
