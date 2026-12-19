@@ -1,5 +1,6 @@
 'use client';
 
+import { runBulkAction } from '@/lib/bulk-action-client';
 import { formatBytes } from '@/lib/format-bytes';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,7 +17,7 @@ import { IconArchive, IconLoader, IconTrash } from '@tabler/icons-react';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 interface SenderGroup {
     sender_email: string;
@@ -26,18 +27,6 @@ interface SenderGroup {
     total_size_bytes: number;
     last_email_date: string;
     message_ids: string[];
-}
-
-async function bulkAction(
-    action: 'delete' | 'archive',
-    messageIds: string[],
-): Promise<boolean> {
-    const res = await fetch('/api/gmail/bulk-action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, messageIds }),
-    });
-    return res.ok;
 }
 
 export default function SenderGroupsPage() {
@@ -51,8 +40,7 @@ export default function SenderGroupsPage() {
         redirect('/login');
     }
 
-    useEffect(() => {
-        if (status !== 'authenticated') return;
+    const load = useCallback(() => {
         fetch('/api/analytics/senders')
             .then((r) => r.json())
             .then((json: { senders: SenderGroup[] }) =>
@@ -60,27 +48,26 @@ export default function SenderGroupsPage() {
             )
             .catch(() => setError('Failed to load senders.'))
             .finally(() => setLoading(false));
-    }, [status]);
+    }, []);
 
-    const handleDelete = async (group: SenderGroup) => {
-        setBusy(group.sender_email);
-        const ok = await bulkAction('delete', group.message_ids);
-        if (ok) {
-            setGroups((prev) =>
-                prev.filter((g) => g.sender_email !== group.sender_email),
-            );
-        }
-        setBusy(null);
-    };
+    useEffect(() => {
+        if (status === 'authenticated') load();
+    }, [status, load]);
 
-    const handleArchive = async (group: SenderGroup) => {
+    const handleAction = async (
+        action: 'delete' | 'archive',
+        group: SenderGroup,
+    ) => {
         setBusy(group.sender_email);
-        const ok = await bulkAction('archive', group.message_ids);
-        if (ok) {
-            setGroups((prev) =>
-                prev.filter((g) => g.sender_email !== group.sender_email),
-            );
-        }
+        await runBulkAction(action, group.message_ids, {
+            onDone: (done) => {
+                if (done.length < group.message_ids.length) return load();
+                setGroups((prev) =>
+                    prev.filter((g) => g.sender_email !== group.sender_email),
+                );
+            },
+            onUndone: load,
+        });
         setBusy(null);
     };
 
@@ -166,7 +153,10 @@ export default function SenderGroupsPage() {
                                                 busy === group.sender_email
                                             }
                                             onClick={() =>
-                                                void handleArchive(group)
+                                                void handleAction(
+                                                    'archive',
+                                                    group,
+                                                )
                                             }
                                         >
                                             <IconArchive className='size-3.5' />
@@ -178,7 +168,10 @@ export default function SenderGroupsPage() {
                                                 busy === group.sender_email
                                             }
                                             onClick={() =>
-                                                void handleDelete(group)
+                                                void handleAction(
+                                                    'delete',
+                                                    group,
+                                                )
                                             }
                                         >
                                             <IconTrash className='size-3.5' />

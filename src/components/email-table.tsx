@@ -1,5 +1,6 @@
 'use client';
 
+import { runBulkAction } from '@/lib/bulk-action-client';
 import * as React from 'react';
 import {
     closestCenter,
@@ -102,18 +103,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { EmailSchema } from '@/types/EmailSchema';
 
 type Email = z.infer<typeof EmailSchema>;
-
-async function bulkAction(
-    action: 'delete' | 'archive',
-    messageIds: string[],
-): Promise<boolean> {
-    const res = await fetch('/api/gmail/bulk-action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, messageIds }),
-    });
-    return res.ok;
-}
 
 function SortableHeader({
     column,
@@ -423,39 +412,37 @@ export function EmailTable({
         [tabData],
     );
 
-    const removeIds = React.useCallback((ids: string[]) => {
-        setData((prev) => prev.filter((e) => !ids.includes(e.id)));
-    }, []);
-
-    const handleDelete = React.useCallback(
-        async (id: string) => {
-            if (isBusy) return;
+    const handleAction = React.useCallback(
+        async (action: 'delete' | 'archive', ids: string[]) => {
+            if (isBusy || !ids.length) return;
             setIsBusy(true);
-            const ok = await bulkAction('delete', [id]);
-            if (ok) removeIds([id]);
+            let removed: Email[] = [];
+            await runBulkAction(action, ids, {
+                onDone: (done) => {
+                    setData((prev) => {
+                        removed = prev.filter((e) => done.includes(e.id));
+                        return prev.filter((e) => !done.includes(e.id));
+                    });
+                    setRowSelection({});
+                },
+                onUndone: () =>
+                    setData((prev) => [
+                        ...removed,
+                        ...prev.filter((e) => !removed.includes(e)),
+                    ]),
+            });
             setIsBusy(false);
         },
-        [isBusy, removeIds],
-    );
-
-    const handleArchive = React.useCallback(
-        async (id: string) => {
-            if (isBusy) return;
-            setIsBusy(true);
-            const ok = await bulkAction('archive', [id]);
-            if (ok) removeIds([id]);
-            setIsBusy(false);
-        },
-        [isBusy, removeIds],
+        [isBusy],
     );
 
     const columns = React.useMemo(
         () =>
             buildColumns(
-                (id) => void handleDelete(id),
-                (id) => void handleArchive(id),
+                (id) => void handleAction('delete', [id]),
+                (id) => void handleAction('archive', [id]),
             ),
-        [handleDelete, handleArchive],
+        [handleAction],
     );
 
     const table = useReactTable({
@@ -506,28 +493,6 @@ export function EmailTable({
     const selectedIds = table
         .getSelectedRowModel()
         .rows.map((r) => r.original.id);
-
-    async function handleBulkDelete() {
-        if (!selectedIds.length || isBusy) return;
-        setIsBusy(true);
-        const ok = await bulkAction('delete', selectedIds);
-        if (ok) {
-            removeIds(selectedIds);
-            setRowSelection({});
-        }
-        setIsBusy(false);
-    }
-
-    async function handleBulkArchive() {
-        if (!selectedIds.length || isBusy) return;
-        setIsBusy(true);
-        const ok = await bulkAction('archive', selectedIds);
-        if (ok) {
-            removeIds(selectedIds);
-            setRowSelection({});
-        }
-        setIsBusy(false);
-    }
 
     return (
         <Tabs
@@ -583,7 +548,9 @@ export function EmailTable({
                                 variant='outline'
                                 size='sm'
                                 disabled={isBusy}
-                                onClick={() => void handleBulkArchive()}
+                                onClick={() =>
+                                    void handleAction('archive', selectedIds)
+                                }
                             >
                                 <IconArchive className='mr-1 size-4' />
                                 Archive ({selectedIds.length})
@@ -592,7 +559,9 @@ export function EmailTable({
                                 variant='destructive'
                                 size='sm'
                                 disabled={isBusy}
-                                onClick={() => void handleBulkDelete()}
+                                onClick={() =>
+                                    void handleAction('delete', selectedIds)
+                                }
                             >
                                 <IconTrash className='mr-1 size-4' />
                                 Delete ({selectedIds.length})

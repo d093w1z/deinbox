@@ -44,10 +44,11 @@ export async function POST(req: NextRequest) {
                 success: true,
                 processed: 0,
                 messageIds: [],
+                inboxIds: [],
             });
         }
 
-        const { done, error } = await applyBulkAction(
+        const { done, inboxIds, error } = await applyBulkAction(
             await getGmailService(),
             { id: userId, email: session.user.email },
             action,
@@ -62,6 +63,7 @@ export async function POST(req: NextRequest) {
             success: !error,
             processed: done.length,
             messageIds: done,
+            inboxIds,
         });
     } catch (error) {
         return handleApiError(error);

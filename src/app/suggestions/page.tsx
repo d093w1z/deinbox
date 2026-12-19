@@ -1,17 +1,10 @@
 'use client';
 
+import { runBulkAction } from '@/lib/bulk-action-client';
 import { formatBytes } from '@/lib/format-bytes';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
 import type { CleanupSuggestion } from '@/lib/ai-categorizer';
 import {
     IconArchive,
@@ -30,7 +23,6 @@ import { useSession } from 'next-auth/react';
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useState } from 'react';
-import { toast } from 'sonner';
 
 interface SmartFilter {
     name: string;
@@ -92,18 +84,6 @@ function formatRelativeTime(iso: string): string {
     if (hours < 24) return `${hours}h ago`;
     const days = Math.floor(hours / 24);
     return `${days}d ago`;
-}
-
-async function bulkAction(
-    action: 'delete' | 'archive',
-    messageIds: string[],
-): Promise<boolean> {
-    const res = await fetch('/api/gmail/bulk-action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, messageIds }),
-    });
-    return res.ok;
 }
 
 // Keeps the URL to a sane length for suggestions with a lot of matches —
@@ -202,13 +182,6 @@ export default function SuggestionsPage() {
     const [error, setError] = useState('');
     const [busy, setBusy] = useState<string | null>(null);
     const [handled, setHandled] = useState<Set<string>>(new Set());
-    const [confirming, setConfirming] = useState<{
-        key: string;
-        label: string;
-        count: number;
-        messageIds: string[];
-    } | null>(null);
-
     if (status === 'unauthenticated') {
         redirect('/login');
     }
@@ -264,37 +237,23 @@ export default function SuggestionsPage() {
         }
     };
 
-    const runAction = async (
+    const handleAction = async (
         key: string,
         action: 'delete' | 'archive',
         messageIds: string[],
-        label: string,
     ) => {
         setBusy(key);
-        const ok = await bulkAction(action, messageIds);
-        if (ok) {
-            setHandled((prev) => new Set(prev).add(key));
-            toast.success(
-                `${action === 'delete' ? 'Deleted' : 'Archived'} ${messageIds.length} email${messageIds.length === 1 ? '' : 's'}`,
-                { description: label },
-            );
-        } else {
-            toast.error(`Failed to ${action} emails`, { description: label });
-        }
+        await runBulkAction(action, messageIds, {
+            onDone: (done) => {
+                if (done.length < messageIds.length) return;
+                setHandled((prev) => new Set(prev).add(key));
+            },
+            onUndone: () =>
+                setHandled(
+                    (prev) => new Set([...prev].filter((k) => k !== key)),
+                ),
+        });
         setBusy(null);
-    };
-
-    const handleAction = (
-        key: string,
-        action: 'delete' | 'archive',
-        messageIds: string[],
-        label: string,
-    ) => {
-        if (action === 'delete') {
-            setConfirming({ key, label, count: messageIds.length, messageIds });
-            return;
-        }
-        void runAction(key, action, messageIds, label);
     };
 
     if (loading) {
@@ -527,13 +486,12 @@ export default function SuggestionsPage() {
                                                                 busy === key
                                                             }
                                                             onClick={() =>
-                                                                handleAction(
+                                                                void handleAction(
                                                                     key,
                                                                     suggestion.action as
                                                                         | 'delete'
                                                                         | 'archive',
                                                                     suggestion.messageIds,
-                                                                    suggestion.reason,
                                                                 )
                                                             }
                                                         >
@@ -588,11 +546,10 @@ export default function SuggestionsPage() {
                                                     size='sm'
                                                     disabled={busy === key}
                                                     onClick={() =>
-                                                        handleAction(
+                                                        void handleAction(
                                                             key,
                                                             'archive',
                                                             filter.messageIds,
-                                                            filter.name,
                                                         )
                                                     }
                                                 >
@@ -608,11 +565,10 @@ export default function SuggestionsPage() {
                                                     size='sm'
                                                     disabled={busy === key}
                                                     onClick={() =>
-                                                        handleAction(
+                                                        void handleAction(
                                                             key,
                                                             'delete',
                                                             filter.messageIds,
-                                                            filter.name,
                                                         )
                                                     }
                                                 >
@@ -628,46 +584,6 @@ export default function SuggestionsPage() {
                     )}
                 </>
             )}
-
-            <Dialog
-                open={!!confirming}
-                onOpenChange={(open) => !open && setConfirming(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>Delete these emails?</DialogTitle>
-                        <DialogDescription>
-                            {confirming &&
-                                `This will permanently delete ${confirming.count} email${confirming.count === 1 ? '' : 's'} (${confirming.label}). This can't be undone.`}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter>
-                        <Button
-                            variant='outline'
-                            onClick={() => setConfirming(null)}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            variant='destructive'
-                            onClick={() => {
-                                if (!confirming) return;
-                                const { key, messageIds, label } = confirming;
-                                setConfirming(null);
-                                void runAction(
-                                    key,
-                                    'delete',
-                                    messageIds,
-                                    label,
-                                );
-                            }}
-                        >
-                            <IconTrash className='size-3.5' />
-                            Delete
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
         </div>
     );
 }

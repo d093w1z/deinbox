@@ -1,5 +1,6 @@
 'use client';
 
+import { runBulkAction } from '@/lib/bulk-action-client';
 import { formatBytes } from '@/lib/format-bytes';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,7 +16,7 @@ import { NoSyncedData } from '@/components/no-synced-data';
 import { IconArchive, IconLoader, IconTrash } from '@tabler/icons-react';
 import { useSession } from 'next-auth/react';
 import { redirect } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 const CATEGORY_LABELS: Record<string, string> = {
     primary: 'Primary',
@@ -35,18 +36,6 @@ interface CategoryGroup {
     message_ids: string[];
 }
 
-async function bulkAction(
-    action: 'delete' | 'archive',
-    messageIds: string[],
-): Promise<boolean> {
-    const res = await fetch('/api/gmail/bulk-action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, messageIds }),
-    });
-    return res.ok;
-}
-
 export default function CategoryGroupsPage() {
     const { status } = useSession();
     const [groups, setGroups] = useState<CategoryGroup[]>([]);
@@ -58,8 +47,7 @@ export default function CategoryGroupsPage() {
         redirect('/login');
     }
 
-    useEffect(() => {
-        if (status !== 'authenticated') return;
+    const load = useCallback(() => {
         fetch('/api/analytics/categories')
             .then((r) => r.json())
             .then((json: { categories: CategoryGroup[] }) =>
@@ -67,27 +55,26 @@ export default function CategoryGroupsPage() {
             )
             .catch(() => setError('Failed to load categories.'))
             .finally(() => setLoading(false));
-    }, [status]);
+    }, []);
 
-    const handleDelete = async (group: CategoryGroup) => {
-        setBusy(group.category);
-        const ok = await bulkAction('delete', group.message_ids);
-        if (ok) {
-            setGroups((prev) =>
-                prev.filter((g) => g.category !== group.category),
-            );
-        }
-        setBusy(null);
-    };
+    useEffect(() => {
+        if (status === 'authenticated') load();
+    }, [status, load]);
 
-    const handleArchive = async (group: CategoryGroup) => {
+    const handleAction = async (
+        action: 'delete' | 'archive',
+        group: CategoryGroup,
+    ) => {
         setBusy(group.category);
-        const ok = await bulkAction('archive', group.message_ids);
-        if (ok) {
-            setGroups((prev) =>
-                prev.filter((g) => g.category !== group.category),
-            );
-        }
+        await runBulkAction(action, group.message_ids, {
+            onDone: (done) => {
+                if (done.length < group.message_ids.length) return load();
+                setGroups((prev) =>
+                    prev.filter((g) => g.category !== group.category),
+                );
+            },
+            onUndone: load,
+        });
         setBusy(null);
     };
 
@@ -161,7 +148,10 @@ export default function CategoryGroupsPage() {
                                             size='sm'
                                             disabled={busy === group.category}
                                             onClick={() =>
-                                                void handleArchive(group)
+                                                void handleAction(
+                                                    'archive',
+                                                    group,
+                                                )
                                             }
                                         >
                                             <IconArchive className='size-3.5' />
@@ -174,7 +164,10 @@ export default function CategoryGroupsPage() {
                                             size='sm'
                                             disabled={busy === group.category}
                                             onClick={() =>
-                                                void handleDelete(group)
+                                                void handleAction(
+                                                    'delete',
+                                                    group,
+                                                )
                                             }
                                         >
                                             <IconTrash className='size-3.5' />

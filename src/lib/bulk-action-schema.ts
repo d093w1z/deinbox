@@ -30,7 +30,13 @@ const FilterSchema = z
 
 export const BulkActionSchema = z
     .strictObject({
-        action: z.enum(['delete', 'archive', 'undelete', 'unarchive']),
+        action: z.enum([
+            'delete',
+            'archive',
+            'undelete',
+            'unarchive',
+            'untrash',
+        ]),
         messageIds: ids.optional(),
         filter: FilterSchema.optional(),
     })

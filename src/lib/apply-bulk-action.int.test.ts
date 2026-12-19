@@ -19,7 +19,7 @@ describe('applyBulkAction', () => {
             .mockResolvedValueOnce(undefined)
             .mockRejectedValueOnce(new Error('rate limited'));
 
-        const { done, error } = await applyBulkAction(
+        const { done, inboxIds, error } = await applyBulkAction(
             { deleteMessages } as unknown as GmailService,
             { id, email: 'nobody@example.com' },
             'delete',
@@ -27,6 +27,7 @@ describe('applyBulkAction', () => {
         );
 
         expect(done).toEqual(ids.slice(0, 1000));
+        expect(inboxIds).toEqual(['first']);
         expect(error).toBeDefined();
         const { rows } = await db.query(
             `SELECT gmail_message_id AS id, labels FROM email_messages

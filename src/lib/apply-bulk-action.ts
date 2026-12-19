@@ -13,7 +13,8 @@ type BulkGmailMethod =
     | 'deleteMessages'
     | 'undeleteMessages'
     | 'archiveMessages'
-    | 'unarchiveMessages';
+    | 'unarchiveMessages'
+    | 'untrashMessages';
 
 // 'delete' moves to Trash (removes INBOX, adds TRASH) rather than
 // permanently deleting — see the comment on GmailService.deleteMessages
@@ -32,6 +33,10 @@ const ACTIONS: Record<
         gmail: 'undeleteMessages',
         labelSql: `array_remove(labels, 'TRASH') || CASE WHEN 'INBOX' = ANY(labels) THEN ARRAY[]::text[] ELSE ARRAY['INBOX'] END`,
     },
+    untrash: {
+        gmail: 'untrashMessages',
+        labelSql: `array_remove(labels, 'TRASH')`,
+    },
     archive: {
         gmail: 'archiveMessages',
         labelSql: `array_remove(labels, 'INBOX')`,
@@ -44,16 +49,24 @@ const ACTIONS: Record<
 
 // Changes Gmail a batch at a time and mirrors each batch in Postgres, so a
 // failure part-way leaves both sides agreeing. Stops at the first failure:
-// `done` lists what changed, and `error` is set if that isn't everything.
+// `done` lists what changed, `inboxIds` which of those were in the inbox (so
+// undo can put back only those), and `error` is set if `done` is incomplete.
 export async function applyBulkAction(
     gmail: GmailService,
     user: { id: string; email: string },
     action: BulkAction,
     messageIds: string[],
-): Promise<{ done: string[]; error?: unknown }> {
+): Promise<{ done: string[]; inboxIds: string[]; error?: unknown }> {
     const { gmail: method, labelSql } = ACTIONS[action];
     let processed = 0;
     let error: unknown;
+
+    const { rows } = await db.query<{ id: string }>(
+        `SELECT gmail_message_id AS id FROM email_messages
+         WHERE user_id = $1 AND gmail_message_id = ANY($2)
+           AND 'INBOX' = ANY(labels)`,
+        [user.id, messageIds],
+    );
 
     try {
         while (processed < messageIds.length) {
@@ -74,5 +87,7 @@ export async function applyBulkAction(
         await emailSyncService.computeSenderStats(user.id);
     }
 
-    return { done: messageIds.slice(0, processed), error };
+    const done = messageIds.slice(0, processed);
+    const inInbox = new Set(rows.map((r) => r.id));
+    return { done, inboxIds: done.filter((id) => inInbox.has(id)), error };
 }

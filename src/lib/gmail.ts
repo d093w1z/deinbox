@@ -98,6 +98,23 @@ class GmailService {
         }
     }
 
+    // Takes messages out of Trash without also moving them to the inbox.
+    async untrashMessages(messageIds: string[]): Promise<void> {
+        try {
+            for (const chunk of chunkForBatch(messageIds)) {
+                await this.gmail.users.messages.batchModify({
+                    userId: 'me',
+                    requestBody: { ids: chunk, removeLabelIds: ['TRASH'] },
+                });
+            }
+
+            await this.invalidateMessageCaches();
+        } catch (error) {
+            console.error('Error restoring messages:', error);
+            mapGmailError(error);
+        }
+    }
+
     async archiveMessages(messageIds: string[]): Promise<void> {
         try {
             for (const chunk of chunkForBatch(messageIds)) {
