@@ -160,6 +160,9 @@ export default function SenderGroupsPage() {
                                             }
                                         >
                                             <IconArchive className='size-3.5' />
+                                            <span className='sr-only'>
+                                                Archive
+                                            </span>
                                         </Button>
                                         <Button
                                             variant='destructive'
@@ -175,6 +178,9 @@ export default function SenderGroupsPage() {
                                             }
                                         >
                                             <IconTrash className='size-3.5' />
+                                            <span className='sr-only'>
+                                                Delete
+                                            </span>
                                         </Button>
                                     </div>
                                 </TableCell>

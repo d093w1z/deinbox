@@ -29,7 +29,7 @@ export async function PageShell({
                             orientation='vertical'
                             className='mr-2 h-4'
                         />
-                        <span className='text-sm font-medium'>{title}</span>
+                        <h1 className='text-sm font-medium'>{title}</h1>
                     </div>
                 </header>
                 <div className='@container/main flex flex-1 flex-col gap-2'>
