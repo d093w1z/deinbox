@@ -22,7 +22,7 @@ interface JobRow {
 // Reads the last generated suggestions result (from analysis_cache) plus
 // the status of the most recent background job that produced it, rather
 // than recomputing suggestions live on every page visit.
-export async function GET(_req: NextRequest) {
+export async function GET(req: NextRequest) {
     const session = await getServerSession();
     if (!session?.user?.email) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -37,11 +37,15 @@ export async function GET(_req: NextRequest) {
             );
         }
 
+        // Polling for progress shouldn't download the whole result again.
+        const statusOnly = req.nextUrl.searchParams.has('status');
+
         const [cacheResult, jobResult] = await Promise.all([
             db.query<CacheRow>(
                 `SELECT cache_data, created_at FROM analysis_cache
-                 WHERE user_id = $1 AND cache_key = 'suggestions'`,
-                [userId],
+                 WHERE user_id = $1 AND cache_key = 'suggestions'
+                   AND NOT $2`,
+                [userId, statusOnly],
             ),
             db.query<JobRow>(
                 `SELECT id, status, progress, total_items, processed_items, error_message, created_at

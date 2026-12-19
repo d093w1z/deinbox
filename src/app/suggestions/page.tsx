@@ -211,7 +211,21 @@ export default function SuggestionsPage() {
     // triggered automatically after a sync) shows up without a refresh.
     useEffect(() => {
         if (job?.status !== 'pending' && job?.status !== 'processing') return;
-        const id = setInterval(() => void fetchStatus(), 5000);
+        const id = setInterval(() => {
+            void fetch('/api/suggestions?status')
+                .then((res) => res.json())
+                .then(({ job: next }: { job: Job }) => {
+                    if (
+                        next.status === 'pending' ||
+                        next.status === 'processing'
+                    ) {
+                        setJob(next);
+                    } else {
+                        void fetchStatus(); // Finished: load the new result
+                    }
+                })
+                .catch(() => {});
+        }, 5000);
         return () => clearInterval(id);
     }, [job, fetchStatus]);
 
