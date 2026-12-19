@@ -1,4 +1,3 @@
-import { MAX_BULK_IDS } from '@/lib/bulk-action-schema';
 import { db } from '@/lib/db';
 import { NOT_TRASHED } from '@/lib/message-row';
 import { getCacheService } from '@/lib/redis';
@@ -161,6 +160,10 @@ export async function buildMessageFilter(
     return { conditions, values };
 }
 
+// ponytail: one request per filter action, so a group beyond this needs a
+// second click (and a second archive of it would find the same messages).
+const MAX_FILTER_RESOLVE = 100_000;
+
 // Resolves every gmail_message_id matching a filter — no LIMIT. Used by
 // the "select all N matching this filter" bulk action path, capped at a
 // safety ceiling so a runaway filter can't try to bulk-act on an entire
@@ -182,7 +185,7 @@ export async function resolveFilteredMessageIds(
         `SELECT gmail_message_id
          FROM email_messages
          WHERE ${conditions.join(' AND ')}
-         LIMIT ${MAX_BULK_IDS}`,
+         LIMIT ${MAX_FILTER_RESOLVE}`,
         values,
     );
 

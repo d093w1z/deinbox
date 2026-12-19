@@ -1,6 +1,5 @@
 import { getUserId } from '@/lib/user-id';
 import { db } from '@/lib/db';
-import { NOT_TRASHED } from '@/lib/message-row';
 import { getCacheService, userCacheKey } from '@/lib/redis';
 import { getServerSession } from 'next-auth';
 import type { NextRequest } from 'next/server';
@@ -13,19 +12,30 @@ interface SenderRow {
     unread_count: number;
     total_size_bytes: string | number;
     last_email_date: Date;
-    has_unsubscribe: boolean;
-    unsubscribe_url: string | null;
-    message_ids: string[];
+    total_senders: string;
 }
 
-export async function GET(_req: NextRequest) {
+const PAGE_SIZE = 100;
+const MAX_LIMIT = 5000;
+
+export async function GET(req: NextRequest) {
     const session = await getServerSession();
     if (!session?.user?.email) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const limit = Math.min(
+        Math.max(Number(req.nextUrl.searchParams.get('limit')) || PAGE_SIZE, 1),
+        MAX_LIMIT,
+    );
+
     const cache = getCacheService();
-    const cacheKey = userCacheKey(session.user.email, 'analytics', 'senders');
+    const cacheKey = userCacheKey(
+        session.user.email,
+        'analytics',
+        'senders',
+        String(limit),
+    );
 
     const cached = await cache.get(cacheKey);
     if (cached) return NextResponse.json(cached);
@@ -40,30 +50,20 @@ export async function GET(_req: NextRequest) {
         }
 
         const senders = await db.query<SenderRow>(
-            `SELECT
-                s.sender_email,
-                s.sender_name,
-                s.total_emails,
-                s.unread_count,
-                s.total_size_bytes,
-                s.last_email_date,
-                s.has_unsubscribe,
-                s.unsubscribe_url,
-                COALESCE(
-                    array_agg(m.gmail_message_id) FILTER (WHERE m.gmail_message_id IS NOT NULL),
-                    '{}'
-                ) AS message_ids
-             FROM sender_stats s
-             LEFT JOIN email_messages m
-                ON m.user_id = s.user_id AND m.sender_email = s.sender_email
-                AND ${NOT_TRASHED}
-             WHERE s.user_id = $1
-             GROUP BY s.id
-             ORDER BY s.total_emails DESC`,
-            [userId],
+            `SELECT sender_email, sender_name, total_emails, unread_count,
+                    total_size_bytes, last_email_date,
+                    COUNT(*) OVER() AS total_senders
+             FROM sender_stats
+             WHERE user_id = $1
+             ORDER BY total_emails DESC, sender_email
+             LIMIT $2`,
+            [userId, limit],
         );
 
-        const response = { senders: senders.rows };
+        const response = {
+            senders: senders.rows,
+            total: Number(senders.rows[0]?.total_senders ?? 0),
+        };
 
         await cache.set(cacheKey, response, 300);
 

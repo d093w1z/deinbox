@@ -47,6 +47,21 @@ describe('runBulkAction', () => {
         expect(onDone).toHaveBeenCalledWith(ids);
     });
 
+    it('sends a filter instead of ids for a group', async () => {
+        const fetch = vi.fn().mockResolvedValue(Response.json({}));
+        vi.stubGlobal('fetch', fetch);
+
+        await runBulkAction(
+            'archive',
+            { filter: { sender: 'a@b.com' }, count: 3 },
+            { onDone: vi.fn() },
+        );
+
+        expect(fetch.mock.calls[0]?.[1]).toMatchObject({
+            body: '{"action":"archive","filter":{"sender":"a@b.com"}}',
+        });
+    });
+
     it('undoes a delete without moving archived mail to the inbox', async () => {
         const sent = stubApi();
         vi.stubGlobal('window', { confirm: () => true });

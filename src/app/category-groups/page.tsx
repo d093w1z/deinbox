@@ -33,7 +33,6 @@ interface CategoryGroup {
     count: number;
     unread_count: number;
     total_size_bytes: number;
-    message_ids: string[];
 }
 
 export default function CategoryGroupsPage() {
@@ -66,9 +65,11 @@ export default function CategoryGroupsPage() {
         group: CategoryGroup,
     ) => {
         setBusy(group.category);
-        await runBulkAction(action, group.message_ids, {
+        const count = Number(group.count);
+        const target = { filter: { category: group.category }, count };
+        await runBulkAction(action, target, {
             onDone: (done) => {
-                if (done.length < group.message_ids.length) return load();
+                if (done.length < count) return load();
                 setGroups((prev) =>
                     prev.filter((g) => g.category !== group.category),
                 );

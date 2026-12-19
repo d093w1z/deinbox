@@ -26,12 +26,13 @@ interface SenderGroup {
     unread_count: number;
     total_size_bytes: number;
     last_email_date: string;
-    message_ids: string[];
 }
 
 export default function SenderGroupsPage() {
     const { status } = useSession();
     const [groups, setGroups] = useState<SenderGroup[]>([]);
+    const [total, setTotal] = useState(0);
+    const [limit, setLimit] = useState(100);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState<string | null>(null);
@@ -41,14 +42,15 @@ export default function SenderGroupsPage() {
     }
 
     const load = useCallback(() => {
-        fetch('/api/analytics/senders')
+        fetch(`/api/analytics/senders?limit=${limit}`)
             .then((r) => r.json())
-            .then((json: { senders: SenderGroup[] }) =>
-                setGroups(json.senders ?? []),
-            )
+            .then((json: { senders: SenderGroup[]; total: number }) => {
+                setGroups(json.senders ?? []);
+                setTotal(json.total ?? 0);
+            })
             .catch(() => setError('Failed to load senders.'))
             .finally(() => setLoading(false));
-    }, []);
+    }, [limit]);
 
     useEffect(() => {
         if (status === 'authenticated') load();
@@ -59,9 +61,11 @@ export default function SenderGroupsPage() {
         group: SenderGroup,
     ) => {
         setBusy(group.sender_email);
-        await runBulkAction(action, group.message_ids, {
+        const count = Number(group.total_emails);
+        const target = { filter: { sender: group.sender_email }, count };
+        await runBulkAction(action, target, {
             onDone: (done) => {
-                if (done.length < group.message_ids.length) return load();
+                if (done.length < count) return load();
                 setGroups((prev) =>
                     prev.filter((g) => g.sender_email !== group.sender_email),
                 );
@@ -93,7 +97,7 @@ export default function SenderGroupsPage() {
     return (
         <div className='px-4 lg:px-6'>
             <p className='text-muted-foreground mb-4 text-sm'>
-                {groups.length} senders
+                {groups.length} of {total} senders
             </p>
             <div className='overflow-hidden rounded-lg border'>
                 <Table>
@@ -189,6 +193,16 @@ export default function SenderGroupsPage() {
                     </TableBody>
                 </Table>
             </div>
+            {groups.length < total && (
+                <Button
+                    variant='outline'
+                    size='sm'
+                    className='mt-4'
+                    onClick={() => setLimit((n) => n + 100)}
+                >
+                    Show more
+                </Button>
+            )}
         </div>
     );
 }

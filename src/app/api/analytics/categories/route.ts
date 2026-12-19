@@ -11,7 +11,6 @@ interface CategoryRow {
     count: string | number;
     unread_count: string | number;
     total_size_bytes: string | number;
-    message_ids: string[];
 }
 
 export async function GET(_req: NextRequest) {
@@ -44,8 +43,7 @@ export async function GET(_req: NextRequest) {
                 category,
                 COUNT(*) AS count,
                 SUM(CASE WHEN is_unread THEN 1 ELSE 0 END) AS unread_count,
-                COALESCE(SUM(size_bytes), 0) AS total_size_bytes,
-                array_agg(gmail_message_id) AS message_ids
+                COALESCE(SUM(size_bytes), 0) AS total_size_bytes
              FROM email_messages
              WHERE user_id = $1 AND ${NOT_TRASHED}
              GROUP BY category

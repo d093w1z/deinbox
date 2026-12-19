@@ -8,18 +8,30 @@ interface Result {
     error?: string;
 }
 
+// Either the messages themselves, or a filter the server resolves, so pages
+// showing groups never have to download every id.
+export type BulkTarget =
+    | string[]
+    | { filter: { sender: string } | { category: string }; count: number };
+
 // Sends as many requests as the API's id limit needs, stopping at the first
 // one that doesn't fully succeed.
-async function send(action: BulkAction, ids: string[]): Promise<Result> {
+async function send(action: BulkAction, target: BulkTarget): Promise<Result> {
+    const bodies: object[] = [];
+    if (Array.isArray(target)) {
+        for (let i = 0; i < target.length; i += MAX_BULK_IDS) {
+            bodies.push({ messageIds: target.slice(i, i + MAX_BULK_IDS) });
+        }
+    } else {
+        bodies.push({ filter: target.filter });
+    }
+
     const result: Result = { done: [], inboxIds: [] };
-    for (let i = 0; i < ids.length && !result.error; i += MAX_BULK_IDS) {
+    for (const request of bodies) {
         const res = await fetch('/api/gmail/bulk-action', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                action,
-                messageIds: ids.slice(i, i + MAX_BULK_IDS),
-            }),
+            body: JSON.stringify({ action, ...request }),
         }).catch(() => null);
         const body = (await res?.json().catch(() => null)) as {
             success?: boolean;
@@ -34,6 +46,7 @@ async function send(action: BulkAction, ids: string[]): Promise<Result> {
         if (!res?.ok || !body?.success) {
             result.error =
                 body?.message ?? body?.error ?? 'Something went wrong';
+            break;
         }
     }
     return result;
@@ -68,26 +81,27 @@ async function undo(
 // deletes, reports failures and offers undo.
 export async function runBulkAction(
     action: 'delete' | 'archive',
-    ids: string[],
+    target: BulkTarget,
     {
         onDone,
         onUndone,
     }: { onDone: (done: string[]) => void; onUndone?: () => void },
 ): Promise<void> {
+    const total = Array.isArray(target) ? target.length : target.count;
     if (
         action === 'delete' &&
-        ids.length > 1 &&
-        !window.confirm(`Move ${emails(ids.length)} to Trash?`)
+        total > 1 &&
+        !window.confirm(`Move ${emails(total)} to Trash?`)
     ) {
         return;
     }
 
-    const result = await send(action, ids);
+    const result = await send(action, target);
     if (result.error) {
         toast.error(
             result.done.length
-                ? `Only ${result.done.length} of ${emails(ids.length)} changed`
-                : `Failed to ${action} ${emails(ids.length)}`,
+                ? `Only ${result.done.length} of ${emails(total)} changed`
+                : `Failed to ${action} ${emails(total)}`,
             { description: result.error },
         );
     }
