@@ -1,39 +1,53 @@
 import crypto from 'crypto';
 
-if (!process.env.ENCRYPTION_KEY) {
+const key = process.env.ENCRYPTION_KEY;
+if (!key) {
     throw new Error('ENCRYPTION_KEY is not set in environment variables.');
 }
+if (!/^[0-9a-f]{64}$/i.test(key)) {
+    throw new Error('ENCRYPTION_KEY must be 64 hex characters.');
+}
 
-const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY;
-const IV_LENGTH = 16;
+const ENCRYPTION_KEY = Buffer.from(key, 'hex');
 
+// AES-256-GCM, stored as v2:iv:tag:ciphertext. The tag makes decryption fail
+// if the value was altered.
 export function encrypt(text: string): string {
-    const iv = crypto.randomBytes(IV_LENGTH);
-    const cipher = crypto.createCipheriv(
-        'aes-256-cbc',
-        Buffer.from(ENCRYPTION_KEY, 'hex'),
-        iv,
-    );
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', ENCRYPTION_KEY, iv);
+    const data = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
 
-    let encrypted = cipher.update(text, 'utf8', 'hex');
-    encrypted += cipher.final('hex');
-
-    return iv.toString('hex') + ':' + encrypted;
+    return [
+        'v2',
+        ...[iv, cipher.getAuthTag(), data].map((b) => b.toString('hex')),
+    ].join(':');
 }
 
 export function decrypt(text: string): string {
     const parts = text.split(':');
-    const iv = Buffer.from(parts[0], 'hex');
-    const encryptedText = parts[1];
 
+    if (parts[0] !== 'v2') {
+        // Written before the switch to GCM: iv:ciphertext, AES-256-CBC.
+        // Each is replaced the next time the token is refreshed.
+        const decipher = crypto.createDecipheriv(
+            'aes-256-cbc',
+            ENCRYPTION_KEY,
+            Buffer.from(parts[0], 'hex'),
+        );
+        return (
+            decipher.update(parts[1], 'hex', 'utf8') + decipher.final('utf8')
+        );
+    }
+
+    const [iv, tag, data] = parts.slice(1).map((p) => Buffer.from(p, 'hex'));
     const decipher = crypto.createDecipheriv(
-        'aes-256-cbc',
-        Buffer.from(ENCRYPTION_KEY, 'hex'),
+        'aes-256-gcm',
+        ENCRYPTION_KEY,
         iv,
+        {
+            authTagLength: 16,
+        },
     );
-
-    let decrypted = decipher.update(encryptedText, 'hex', 'utf8');
-    decrypted += decipher.final('utf8');
-
-    return decrypted;
+    decipher.setAuthTag(tag);
+    return decipher.update(data, undefined, 'utf8') + decipher.final('utf8');
 }
