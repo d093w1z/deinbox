@@ -162,7 +162,8 @@ export default function EmailsPage() {
 
     // Any filter/search change invalidates the current page.
     useEffect(() => {
-        setPagination((p) => ({ ...p, pageIndex: 0 }));
+        // Returning the same object skips a second request on first load.
+        setPagination((p) => (p.pageIndex ? { ...p, pageIndex: 0 } : p));
     }, [category, q, gmailLabel, sender, ids]);
 
     // Independent, unfiltered, one-time check so a filter combo that
