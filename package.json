@@ -14,6 +14,7 @@
         "test": "vitest run",
         "test:int": "vitest run --config vitest.int.config.ts",
         "test:watch": "vitest",
+        "test:e2e": "playwright test",
         "worker": "tsx src/workers/email-sync.worker.ts"
     },
     "dependencies": {
@@ -55,6 +56,7 @@
         "@eslint/js": "^9.39.1",
         "@eslint/json": "^0.14.0",
         "@next/eslint-plugin-next": "^16.0.7",
+        "@playwright/test": "^1.66.1",
         "@tailwindcss/postcss": "^4",
         "@types/node": "^20",
         "@types/pg": "^8.15.6",

@@ -27,6 +27,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+    // The end-to-end tests build elsewhere, so a running dev server is left alone.
+    distDir: process.env.NEXT_DIST_DIR || '.next',
     serverExternalPackages: ['bull'],
     poweredByHeader: false,
     headers() {

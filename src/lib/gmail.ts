@@ -31,7 +31,13 @@ class GmailService {
     constructor(accessToken: string, userId: string) {
         this.auth = new google.auth.OAuth2();
         this.auth.setCredentials({ access_token: accessToken });
-        this.gmail = google.gmail({ version: 'v1', auth: this.auth });
+        // GMAIL_API_URL points the end-to-end tests at a fake Gmail.
+        const rootUrl = process.env.GMAIL_API_URL;
+        this.gmail = google.gmail({
+            version: 'v1',
+            auth: this.auth,
+            ...(rootUrl && { rootUrl }),
+        });
         this.userId = userId;
     }
 
