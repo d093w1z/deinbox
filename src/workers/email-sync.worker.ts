@@ -10,6 +10,30 @@ import { SuggestionsService } from '../services/suggestions.service';
 const syncService = new EmailSyncService();
 const suggestionsService = new SuggestionsService();
 
+const activeJobs = new Set<string>();
+
+// On `docker stop` or Ctrl-C, record why running jobs ended instead of leaving
+// them looking active. Each stops itself at its next progress update.
+async function shutdown(signal: string) {
+    console.log(`Received ${signal}, stopping`);
+    // Docker kills the process after 10s.
+    setTimeout(() => process.exit(1), 8000).unref();
+
+    await Promise.all(
+        [...activeJobs].map((id) =>
+            updateJobStatus(
+                id,
+                'failed',
+                0,
+                undefined,
+                'Interrupted by a restart. Start the sync again.',
+            ),
+        ),
+    );
+    await emailSyncQueue.close();
+    process.exit(0);
+}
+
 async function start() {
     // Event listeners
     emailSyncQueue.on('completed', (job) => {
@@ -35,6 +59,10 @@ async function start() {
         console.warn(`Sync job ${job.data.syncJobId} stalled`);
     });
 
+    for (const signal of ['SIGTERM', 'SIGINT']) {
+        process.once(signal, () => void shutdown(signal));
+    }
+
     await emailSyncQueue.isReady();
     console.log('Email sync worker started');
 
@@ -42,6 +70,7 @@ async function start() {
     await emailSyncQueue.process(5, async (job) => {
         const { userId, syncType, syncJobId } = job.data;
         const startedAt = Date.now();
+        activeJobs.add(syncJobId);
 
         console.log(
             `[sync ${syncJobId}] starting ${syncType} for user ${userId}`,
@@ -90,7 +119,7 @@ async function start() {
                 // — just make sure Bull never retries a job the user
                 // deliberately stopped.
                 console.log(
-                    `[sync ${syncJobId}] cancelled by user after ${Date.now() - startedAt}ms`,
+                    `[sync ${syncJobId}] stopped after ${Date.now() - startedAt}ms`,
                 );
                 await job.discard();
                 throw error;
@@ -100,6 +129,8 @@ async function start() {
                 error instanceof Error ? error.message : error,
             );
             throw error;
+        } finally {
+            activeJobs.delete(syncJobId);
         }
     });
 }
