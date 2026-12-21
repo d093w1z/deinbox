@@ -36,7 +36,7 @@ Next.js (App Router), TypeScript, Tailwind CSS, PostgreSQL, Redis, and a Bull wo
 
 ## 🚀 Getting Started
 
-The Docker setup below runs the development server. A hardened production setup is not provided yet.
+The Docker setup below runs the development server; to host it for others, see _Running in production_.
 
 ### 1. Create a Google OAuth client
 
@@ -69,6 +69,36 @@ docker compose up
 ```
 
 Open http://localhost:3000, sign in and start a sync. The first one reads the whole mailbox and can take a while.
+
+### Running in production
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Uses the same `.env`, with `NEXTAUTH_URL` set to the public URL. The app listens on `127.0.0.1:3000`, for a reverse proxy or tunnel on the same machine (set `APP_BIND=0.0.0.0` if it is elsewhere). The app also requests its own `NEXTAUTH_URL`, so that address must be reachable from the container without an extra login in front of it.
+
+It keeps its data in separate volumes from the development setup.
+
+### Backup and restore
+
+The database holds the only copy of the sign-in tokens; mail data can be synced again. Keep backups private, and keep `ENCRYPTION_KEY` somewhere else: tokens cannot be read without it. Add `-f docker-compose.prod.yml` for production.
+
+```bash
+# Back up
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > backup.dump
+
+# Restore (stop the app and worker first)
+docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' < backup.dump
+```
+
+### Monitoring
+
+`GET /api/health` returns 200 when the database and job queue answer, and 503 otherwise; point an uptime monitor at it. Failed jobs show on _Sync Status_, or for everyone:
+
+```bash
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select created_at, job_type, error_message from sync_jobs where status = '\''failed'\'' order by created_at desc limit 20"'
+```
 
 ### Without Docker
 
