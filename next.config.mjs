@@ -1,5 +1,3 @@
-import type { NextConfig } from 'next';
-
 // Report-only until a browser session shows no violations. Next and
 // next-themes need inline scripts, and the dev server needs eval.
 const csp = [
@@ -26,7 +24,8 @@ const securityHeaders = [
     },
 ];
 
-const nextConfig: NextConfig = {
+/** @type {import('next').NextConfig} */
+const nextConfig = {
     // The end-to-end tests build elsewhere, so a running dev server is left alone.
     distDir: process.env.NEXT_DIST_DIR || '.next',
     serverExternalPackages: ['bull'],

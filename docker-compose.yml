@@ -3,6 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: dev
     container_name: deinbox-app
     mem_limit: 4g
     cpus: 4
@@ -36,6 +37,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: dev
     env_file: .env
     depends_on:
       postgres:
@@ -49,6 +51,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: dev
     container_name: deinbox-worker
     mem_limit: 2g
     cpus: 2
