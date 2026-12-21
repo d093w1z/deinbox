@@ -1,6 +1,6 @@
 import { execFileSync } from 'child_process';
-import path from 'path';
 import { setTimeout as sleep } from 'timers/promises';
+import { migrate } from '../src/db/migrate';
 
 const docker = (...args: string[]) =>
     execFileSync('docker', args, {
@@ -26,7 +26,6 @@ async function waitFor(id: string, ...command: string[]) {
 // Always starts its own containers and overwrites the connection strings,
 // so these tests can't touch the development database.
 export default async function setup() {
-    const initSql = path.resolve(__dirname, '../docker/init.sql');
     const containers: string[] = [];
     const teardown = () => {
         if (containers.length) docker('rm', '-f', '-v', ...containers);
@@ -36,7 +35,6 @@ export default async function setup() {
         const postgres = docker(
             ...['run', '-d', '-p', '127.0.0.1::5432'],
             ...['-e', 'POSTGRES_PASSWORD=test'],
-            ...['-v', `${initSql}:/docker-entrypoint-initdb.d/init.sql:ro`],
             'postgres:16',
         );
         containers.push(postgres);
@@ -49,11 +47,12 @@ export default async function setup() {
         process.env.REDIS_URL = `redis://127.0.0.1:${hostPort(redis, 6379)}`;
         process.env.REDIS_BULLMQ_URL = process.env.REDIS_URL;
 
-        // Over TCP: while init.sql runs, postgres only listens on a socket.
+        // Over TCP: during first start-up, postgres only listens on a socket.
         await waitFor(
             ...([postgres, 'pg_isready', '-h', '127.0.0.1'] as const),
         );
         await waitFor(redis, 'redis-cli', 'ping');
+        await migrate(process.env.DATABASE_URL);
     } catch (error) {
         teardown();
         throw error;

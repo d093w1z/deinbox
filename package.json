@@ -15,6 +15,7 @@
         "test:int": "vitest run --config vitest.int.config.ts",
         "test:watch": "vitest",
         "test:e2e": "playwright test",
+        "migrate": "tsx src/db/migrate.ts",
         "worker": "tsx src/workers/email-sync.worker.ts"
     },
     "dependencies": {

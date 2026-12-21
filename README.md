@@ -76,7 +76,7 @@ You need Node 24, PostgreSQL and two Redis instances (a cache, and a queue with 
 
 ```bash
 npm install
-psql "$DATABASE_URL" -f docker/init.sql
+npx tsx --env-file=.env src/db/migrate.ts
 npm run dev
 npx tsx --env-file=.env src/workers/email-sync.worker.ts   # second terminal
 ```
@@ -85,7 +85,7 @@ A database on another machine needs `?sslmode=require` at the end of `DATABASE_U
 
 ### Upgrading an existing install
 
-To repair data synced by an older version, run `UPDATE users SET history_id = NULL;` once, then sync again.
+`docker compose up` applies database migrations by itself (without Docker, run the migrate command again); back up first. To repair data synced by an older version, run `UPDATE users SET history_id = NULL;` once, then sync again.
 
 ---
 
