@@ -28,6 +28,11 @@ describe('deleteUser', () => {
             [id],
         );
         await db.query(
+            `INSERT INTO cleanup_rules (user_id, name, action, conditions)
+             VALUES ($1, 'r', 'archive', '{}')`,
+            [id],
+        );
+        await db.query(
             `INSERT INTO cleanup_exclusions (user_id, sender_email) VALUES ($1, 'x@y.z')`,
             [id],
         );
@@ -42,6 +47,7 @@ describe('deleteUser', () => {
         expect(await count('email_messages', 'user_id', id)).toBe(0);
         expect(await count('activity_log', 'user_id', id)).toBe(0);
         expect(await count('cleanup_exclusions', 'user_id', id)).toBe(0);
+        expect(await count('cleanup_rules', 'user_id', id)).toBe(0);
         expect(await count('email_messages', 'user_id', other.id)).toBe(1);
     });
 });

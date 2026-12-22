@@ -53,10 +53,18 @@ async function send(action: BulkAction, target: BulkTarget): Promise<Result> {
     return result;
 }
 
-// What the action covers, from the server's copy of the messages. Failing to
-// get it only costs the extra detail, never the confirmation.
-async function previewLines(target: BulkTarget): Promise<string[]> {
-    if (Array.isArray(target) && target.length > MAX_BULK_IDS) return [];
+export interface Preview {
+    total: number;
+    bytes: number;
+    oldest: string | null;
+    categories: { category: string; count: number }[];
+}
+
+// What an action would touch, from the server's copy of the messages.
+export async function fetchPreview(
+    target: BulkTarget,
+): Promise<Preview | null> {
+    if (Array.isArray(target) && target.length > MAX_BULK_IDS) return null;
     const body = Array.isArray(target)
         ? { messageIds: target }
         : { filter: target.filter };
@@ -65,18 +73,20 @@ async function previewLines(target: BulkTarget): Promise<string[]> {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'delete', ...body }),
     }).catch(() => null);
-    const preview = (await res?.json().catch(() => null)) as {
-        total?: number;
-        bytes?: number;
-        oldest?: string | null;
-        categories?: { category: string; count: number }[];
-    } | null;
-    if (!res?.ok || !preview?.categories?.length) return [];
+    const preview = (await res?.json().catch(() => null)) as Preview | null;
+    return res?.ok && preview?.categories?.length ? preview : null;
+}
 
+export async function previewLines(target: BulkTarget): Promise<string[]> {
+    const preview = await fetchPreview(target);
+    return preview ? describePreview(preview) : [];
+}
+
+export function describePreview(preview: Preview): string[] {
     const lines = preview.categories.map(
         (c) => `${c.count.toLocaleString('en-US')} ${c.category}`,
     );
-    lines.push(`Size: ${formatBytes(preview.bytes ?? 0)}`);
+    lines.push(`Size: ${formatBytes(preview.bytes)}`);
     if (preview.oldest) {
         lines.push(
             `Oldest: ${new Date(preview.oldest).toLocaleDateString('en-US')}`,

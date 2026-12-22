@@ -1,5 +1,5 @@
 import { db } from '@/lib/db';
-import { NOT_TRASHED } from '@/lib/message-row';
+import { NOT_EXCLUDED, NOT_TRASHED } from '@/lib/message-row';
 import { getCacheService } from '@/lib/redis';
 import { parseSearchQuery } from '@/lib/search-query';
 
@@ -19,6 +19,7 @@ export interface MessageFilterParams {
     label?: string;
     ids?: string[];
     previewId?: string;
+    skipExcluded?: boolean;
 }
 
 export interface MessageFilter {
@@ -65,6 +66,9 @@ export async function buildMessageFilter(
     if (params.label) {
         values.push(params.label);
         conditions.push(`$${values.length} = ANY(labels)`);
+    }
+    if (params.skipExcluded) {
+        conditions.push(NOT_EXCLUDED);
     }
     if (params.ids?.length) {
         values.push(params.ids);
@@ -171,7 +175,9 @@ export async function buildMessageFilter(
 // Some values add no condition at all (from:"" in the search box), and
 // acting on the whole mailbox is never what was asked for.
 export function narrowsFilter(conditions: string[]): boolean {
-    return conditions.some((c) => c !== 'user_id = $1' && c !== NOT_TRASHED);
+    return conditions.some(
+        (c) => c !== 'user_id = $1' && c !== NOT_TRASHED && c !== NOT_EXCLUDED,
+    );
 }
 
 // ponytail: one request per filter action, so a group beyond this needs a

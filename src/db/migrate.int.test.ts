@@ -28,6 +28,7 @@ describe('migrate', () => {
             '002_timestamptz.sql',
             '003_activity_log.sql',
             '004_cleanup_exclusions.sql',
+            '005_cleanup_rules.sql',
         ]);
         expect(await migrate(url.href)).toEqual([]);
 
