@@ -17,6 +17,7 @@ import {
     TooltipContent,
     TooltipTrigger,
 } from '@/components/ui/tooltip';
+import type { BulkFilter } from '@/lib/bulk-action-schema';
 import { EmailSchema } from '@/types/EmailSchema';
 import type { PaginationState, SortingState } from '@tanstack/react-table';
 import {
@@ -73,6 +74,8 @@ export default function EmailsPage() {
     );
     const [sender, setSender] = useState(searchParams.get('sender') ?? '');
     const [ids, setIds] = useState(searchParams.get('ids') ?? '');
+    // Bumped to re-fetch after a change that reached beyond this page.
+    const [reload, setReload] = useState(0);
 
     const [pagination, setPagination] = useState<PaginationState>({
         pageIndex: 0,
@@ -111,6 +114,20 @@ export default function EmailsPage() {
         [folder],
     );
 
+    // The same filter the list was fetched with, for "select all matching".
+    // Left out when nothing narrows it: acting on a whole mailbox at once is
+    // never offered, and the server would refuse it anyway.
+    const bulkFilter = useMemo<BulkFilter | undefined>(() => {
+        const filter: BulkFilter = {
+            ...(q && { q }),
+            ...(gmailLabel && { label: gmailLabel }),
+            ...(category !== 'all' && { category }),
+            ...(sender && { sender }),
+            ...(ids && { ids: ids.split(',') }),
+        };
+        return Object.keys(filter).length ? filter : undefined;
+    }, [q, gmailLabel, category, sender, ids]);
+
     const fetchEmails = useCallback(
         async (signal: AbortSignal) => {
             setLoading(true);
@@ -148,7 +165,8 @@ export default function EmailsPage() {
                 if (!signal.aborted) setLoading(false);
             }
         },
-        [category, q, gmailLabel, sender, ids, pagination, sorting],
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [category, q, gmailLabel, sender, ids, pagination, sorting, reload],
     );
 
     // Cancel any in-flight fetch when the filters change again before it
@@ -192,6 +210,8 @@ export default function EmailsPage() {
                     <Input
                         value={searchInput}
                         onChange={(e) => setSearchInput(e.target.value)}
+                        id='email-search'
+                        aria-label='Search emails'
                         placeholder='Search, or try from:, subject:, before:2024-01-01…'
                         className='pl-8'
                     />
@@ -343,6 +363,9 @@ export default function EmailsPage() {
                     manualSorting
                     sorting={sorting}
                     onSortingChange={setSorting}
+                    filter={bulkFilter}
+                    matchingCount={total}
+                    onMutated={() => setReload((n) => n + 1)}
                 />
             )}
         </div>

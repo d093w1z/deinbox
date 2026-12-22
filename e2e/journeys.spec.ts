@@ -61,6 +61,43 @@ test.describe('signed in', () => {
         expect(await labels()).toEqual(['INBOX']);
     });
 
+    test('selects with the keyboard and marks every match unread', async ({
+        page,
+        request,
+    }) => {
+        await page.goto('/emails?q=example.com');
+        await expect(page.getByText('303 emails')).toBeVisible();
+
+        await page.keyboard.press('j');
+        await page.keyboard.press('x');
+        await expect(page.getByText('1 selected')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.getByText('1 selected')).toBeHidden();
+
+        const boxes = page.getByRole('checkbox', { name: 'Select row' });
+        await boxes.nth(1).click();
+        await boxes.nth(4).click({ modifiers: ['Shift'] });
+        await expect(page.getByText('4 selected')).toBeVisible();
+        await page.keyboard.press('Escape');
+
+        await page.keyboard.press('Control+a');
+        await expect(page.getByText('50 selected')).toBeVisible();
+        await page.getByRole('button', { name: /Select all 303/ }).click();
+        await expect(page.getByText('303 selected')).toBeVisible();
+
+        await page.getByRole('button', { name: 'Mark as unread' }).click();
+        await expect(
+            page.getByText('Marked 303 emails as unread'),
+        ).toBeVisible();
+
+        const res = await request.get(`${GMAIL_URL}/__messages`);
+        const messages = (await res.json()) as Record<
+            string,
+            { labels: string[] }
+        >;
+        expect(messages.news0.labels).toContain('UNREAD');
+    });
+
     test('stops a running sync', async ({ page, request }) => {
         // Forces a slow full sync, so there is something to stop.
         await request.post(`${GMAIL_URL}/__control`, {
