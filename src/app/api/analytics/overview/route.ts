@@ -28,6 +28,7 @@ interface CategoryBreakdown {
     count: string | number;
     size_bytes: string | number;
     unread_count: string | number;
+    oldest: Date | null;
 }
 
 interface StorageHistory {
@@ -95,7 +96,8 @@ export async function GET(_req: NextRequest) {
                         category,
                         COUNT(*) AS count,
                         COALESCE(SUM(size_bytes), 0) AS size_bytes,
-                        SUM(CASE WHEN is_unread THEN 1 ELSE 0 END) AS unread_count
+                        SUM(CASE WHEN is_unread THEN 1 ELSE 0 END) AS unread_count,
+                        MIN(date) AS oldest
                      FROM email_messages
                      WHERE user_id = $1 AND ${NOT_TRASHED}
                      GROUP BY category`,

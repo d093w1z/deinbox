@@ -33,6 +33,15 @@ test.describe('signed in', () => {
         });
     });
 
+    test('the dashboard lists cleanup opportunities', async ({ page }) => {
+        await page.goto('/dashboard');
+        await expect(
+            page.getByRole('heading', { name: 'Cleanup opportunities' }),
+        ).toBeVisible();
+        await page.getByRole('link', { name: /^Review Primary/ }).click();
+        await expect(page).toHaveURL(/\/emails\?category=primary/);
+    });
+
     test('deletes a sender group and undoes it', async ({ page, request }) => {
         const labels = async () => {
             const res = await request.get(`${GMAIL_URL}/__messages`);
@@ -46,12 +55,18 @@ test.describe('signed in', () => {
         await page.goto('/sender-groups');
         const row = page.getByRole('row', { name: /news@example\.com/ });
 
-        page.once('dialog', (dialog) => void dialog.dismiss());
         await row.getByRole('button', { name: 'Delete' }).click();
+        const dialog = page.getByRole('dialog', {
+            name: 'Move 3 emails to Trash?',
+        });
+        await expect(dialog.getByText('3 primary')).toBeVisible();
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
         expect(await labels()).toEqual(['INBOX']);
 
-        page.once('dialog', (dialog) => void dialog.accept());
         await row.getByRole('button', { name: 'Delete' }).click();
+        await dialog
+            .getByRole('button', { name: 'Move 3 emails to Trash' })
+            .click();
         await expect(page.getByText('Moved 3 emails to Trash')).toBeVisible();
         await expect(row).toBeHidden();
         expect(await labels()).toEqual(['TRASH']);
