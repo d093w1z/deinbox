@@ -171,7 +171,7 @@ function buildColumns(
                 <SortableHeader column={column}>Subject</SortableHeader>
             ),
             cell: ({ row }) => (
-                <div className='max-w-md min-w-48 truncate'>
+                <div className='max-w-40 min-w-32 truncate sm:max-w-md sm:min-w-48'>
                     <span
                         className={
                             row.original.isUnread ? 'font-semibold' : undefined
@@ -289,6 +289,12 @@ function buildColumns(
     ];
 }
 
+// Columns dropped on narrow screens; the subject keeps its unread weight and
+// the actions menu still offers archive and delete.
+const WIDE_ONLY = new Set(['category', 'isUnread', 'size', 'hasAttachment']);
+const wideOnly = (id: string) =>
+    WIDE_ONLY.has(id) ? 'hidden md:table-cell' : '';
+
 function EmailRow({ row, isCursor }: { row: Row<Email>; isCursor: boolean }) {
     return (
         <TableRow
@@ -298,7 +304,7 @@ function EmailRow({ row, isCursor }: { row: Row<Email>; isCursor: boolean }) {
             className='data-[cursor=true]:shadow-[inset_3px_0_0_0_var(--primary)]'
         >
             {row.getVisibleCells().map((cell) => (
-                <TableCell key={cell.id}>
+                <TableCell key={cell.id} className={wideOnly(cell.column.id)}>
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                 </TableCell>
             ))}
@@ -785,6 +791,9 @@ export function EmailTable({
                                         <TableHead
                                             key={header.id}
                                             colSpan={header.colSpan}
+                                            className={wideOnly(
+                                                header.column.id,
+                                            )}
                                         >
                                             {header.isPlaceholder
                                                 ? null

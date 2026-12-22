@@ -195,6 +195,21 @@ test.describe('signed in', () => {
         await expect(page.getByText('No rules yet.')).toBeVisible();
     });
 
+    test('a failed load can be retried', async ({ page }) => {
+        let fail = true;
+        await page.route('**/api/analytics/categories', (route) => {
+            if (!fail) return route.continue();
+            fail = false;
+            return route.abort();
+        });
+        await page.goto('/category-groups');
+        await expect(
+            page.getByText('Failed to load categories.'),
+        ).toBeVisible();
+        await page.getByRole('button', { name: 'Try again' }).click();
+        await expect(page.getByRole('table')).toBeVisible();
+    });
+
     test('stops a running sync', async ({ page, request }) => {
         // Forces a slow full sync, so there is something to stop.
         await request.post(`${GMAIL_URL}/__control`, {

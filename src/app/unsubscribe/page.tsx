@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -78,6 +79,7 @@ export default function UnsubscribePage() {
     const [list, setList] = useState<UnsubscribeInfo[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
+    const [attempt, setAttempt] = useState(0);
     const [states, setStates] = useState<UnsubscribeState>({});
 
     if (status === 'unauthenticated') {
@@ -99,7 +101,7 @@ export default function UnsubscribePage() {
                 setError('Failed to load unsubscribe list. Please try again.'),
             )
             .finally(() => setLoading(false));
-    }, [status]);
+    }, [status, attempt]);
 
     const handleUnsubscribe = async (item: UnsubscribeInfo) => {
         setStates((s) => ({ ...s, [item.messageId]: 'pending' }));
@@ -134,9 +136,14 @@ export default function UnsubscribePage() {
 
     if (error) {
         return (
-            <p role='alert' className='text-destructive px-4 text-sm lg:px-6'>
-                {error}
-            </p>
+            <LoadError
+                message={error}
+                onRetry={() => {
+                    setError('');
+                    setLoading(true);
+                    setAttempt((n) => n + 1);
+                }}
+            />
         );
     }
 
