@@ -82,6 +82,24 @@ test.describe('signed in', () => {
         ).toBeVisible();
     });
 
+    test('an excluded sender cannot be archived or deleted', async ({
+        page,
+    }) => {
+        await page.goto('/sender-groups');
+        const row = page.getByRole('row', { name: /news@example\.com/ });
+        await row.getByRole('button', { name: 'Exclude from cleanup' }).click();
+        await expect(row.getByText('Excluded from cleanup')).toBeVisible();
+        await expect(
+            row.getByRole('button', { name: 'Delete' }),
+        ).toBeDisabled();
+        await expect(
+            row.getByRole('button', { name: 'Archive' }),
+        ).toBeDisabled();
+
+        await row.getByRole('button', { name: 'Include in cleanup' }).click();
+        await expect(row.getByRole('button', { name: 'Delete' })).toBeEnabled();
+    });
+
     test('filters show as chips that can be removed', async ({ page }) => {
         await page.goto('/emails');
         await page.getByRole('button', { name: 'Over 5 MB' }).click();
