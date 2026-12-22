@@ -1,5 +1,6 @@
 import { EmailSyncService } from '@/services/email-sync.service';
 import type { BulkAction } from './bulk-action-schema';
+import { recordActivity } from './activity-log';
 import { db } from './db';
 import type { GmailService } from './gmail';
 import { getCacheService } from './redis';
@@ -112,6 +113,7 @@ export async function applyBulkAction(
     }
 
     const done = messageIds.slice(0, processed);
+    await recordActivity(user.id, action, messageIds.length, done);
     const inInbox = new Set(rows.map((r) => r.id));
     return { done, inboxIds: done.filter((id) => inInbox.has(id)), error };
 }

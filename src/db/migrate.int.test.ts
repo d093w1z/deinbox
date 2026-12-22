@@ -24,7 +24,10 @@ describe('migrate', () => {
              VALUES ('a@b.c', 'g', '2024-01-02 03:04:05')`,
         );
 
-        expect(await migrate(url.href)).toEqual(['002_timestamptz.sql']);
+        expect(await migrate(url.href)).toEqual([
+            '002_timestamptz.sql',
+            '003_activity_log.sql',
+        ]);
         expect(await migrate(url.href)).toEqual([]);
 
         const { rows } = await old.query<{ last_sync_at: Date }>(

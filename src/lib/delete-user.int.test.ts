@@ -22,6 +22,11 @@ describe('deleteUser', () => {
         const other = await createUser();
         await insertMessage(id, 'mine');
         await insertMessage(other.id, 'theirs');
+        await db.query(
+            `INSERT INTO activity_log (user_id, action, requested, succeeded, failed)
+             VALUES ($1, 'archive', 1, 1, 0)`,
+            [id],
+        );
         const { rows } = await db.query<{ email: string }>(
             'SELECT email FROM users WHERE id = $1',
             [id],
@@ -31,6 +36,7 @@ describe('deleteUser', () => {
 
         expect(await count('users', 'id', id)).toBe(0);
         expect(await count('email_messages', 'user_id', id)).toBe(0);
+        expect(await count('activity_log', 'user_id', id)).toBe(0);
         expect(await count('email_messages', 'user_id', other.id)).toBe(1);
     });
 });

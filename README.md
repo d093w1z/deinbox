@@ -20,7 +20,7 @@
 
 DeInbox copies your mailbox's metadata into the database of whoever hosts it, so only sign in to an instance you trust.
 
-**Stored:** your name, email address and picture; Google tokens (encrypted); for each message its subject, sender, recipients, date, size, labels, preview snippet and some headers; statistics and suggestions derived from these. Message bodies and attachments are not stored.
+**Stored:** your name, email address and picture; Google tokens (encrypted); for each message its subject, sender, recipients, date, size, labels, preview snippet and some headers; statistics and suggestions derived from these; and a log of the cleanup actions you ran (what was done, how many emails, per category, when), kept 90 days, without message ids or subjects. Message bodies and attachments are not stored.
 
 **Deleting it:** _Settings → Delete my data_ removes all of the above and revokes the app's access to your Google account. Signing out alone keeps your data and the refresh token. Backups made by the host are not covered.
 
