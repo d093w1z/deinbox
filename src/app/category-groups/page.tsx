@@ -3,6 +3,7 @@
 import { runBulkAction } from '@/lib/bulk-action-client';
 import { formatBytes } from '@/lib/format-bytes';
 import { Badge } from '@/components/ui/badge';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
     Table,
@@ -90,9 +91,14 @@ export default function CategoryGroupsPage() {
 
     if (error) {
         return (
-            <p role='alert' className='text-destructive px-4 text-sm lg:px-6'>
-                {error}
-            </p>
+            <LoadError
+                message={error}
+                onRetry={() => {
+                    setError('');
+                    setLoading(true);
+                    load();
+                }}
+            />
         );
     }
 

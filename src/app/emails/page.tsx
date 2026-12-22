@@ -3,6 +3,7 @@
 import { EmailTable } from '@/components/email-table';
 import { NoSyncedData } from '@/components/no-synced-data';
 import { Badge } from '@/components/ui/badge';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -429,12 +430,10 @@ export default function EmailsPage() {
             )}
 
             {error && (
-                <p
-                    role='alert'
-                    className='text-destructive px-4 text-sm lg:px-6'
-                >
-                    {error}
-                </p>
+                <LoadError
+                    message={error}
+                    onRetry={() => setReload((n) => n + 1)}
+                />
             )}
 
             {loading ? (
