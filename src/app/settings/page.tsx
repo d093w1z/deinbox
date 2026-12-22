@@ -46,7 +46,10 @@ export default function SettingsPage() {
 
     if (status === 'loading') {
         return (
-            <div className='text-muted-foreground px-4 py-8 text-sm lg:px-6'>
+            <div
+                role='status'
+                className='text-muted-foreground px-4 py-8 text-sm lg:px-6'
+            >
                 Loading…
             </div>
         );
