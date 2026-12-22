@@ -41,3 +41,10 @@ export function mapMessageRowToEmail(row: MessageRow): Email {
         size: row.size_bytes ?? 0,
     };
 }
+
+// Mail from senders the user excluded from cleanup. Applied wherever the app
+// proposes or automates a cleanup, never to plain browsing or search.
+export const NOT_EXCLUDED = `NOT EXISTS (
+    SELECT 1 FROM cleanup_exclusions x
+    WHERE x.user_id = email_messages.user_id
+      AND x.sender_email = email_messages.sender_email)`;

@@ -12,6 +12,8 @@ interface SenderRow {
     unread_count: number;
     total_size_bytes: string | number;
     last_email_date: Date;
+    categories: Record<string, number> | null;
+    excluded: boolean;
     total_senders: string;
 }
 
@@ -50,12 +52,15 @@ export async function GET(req: NextRequest) {
         }
 
         const senders = await db.query<SenderRow>(
-            `SELECT sender_email, sender_name, total_emails, unread_count,
-                    total_size_bytes, last_email_date,
+            `SELECT s.sender_email, s.sender_name, s.total_emails, s.unread_count,
+                    s.total_size_bytes, s.last_email_date, s.categories,
+                    (x.sender_email IS NOT NULL) AS excluded,
                     COUNT(*) OVER() AS total_senders
-             FROM sender_stats
-             WHERE user_id = $1
-             ORDER BY total_emails DESC, sender_email
+             FROM sender_stats s
+             LEFT JOIN cleanup_exclusions x
+                    ON x.user_id = s.user_id AND x.sender_email = s.sender_email
+             WHERE s.user_id = $1
+             ORDER BY s.total_emails DESC, s.sender_email
              LIMIT $2`,
             [userId, limit],
         );
