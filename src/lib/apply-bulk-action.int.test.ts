@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createUser, insertMessage } from '../../test/helpers';
+import { createUser, getMessages, insertMessage } from '../../test/helpers';
 import { applyBulkAction } from './apply-bulk-action';
 import { db } from './db';
 import type { GmailService } from './gmail';
@@ -38,5 +38,35 @@ describe('applyBulkAction', () => {
             { id: 'first', labels: ['TRASH'] },
             { id: 'last', labels: ['INBOX'] },
         ]);
+    });
+
+    it('marks messages read and unread in Gmail and Postgres', async () => {
+        const { id } = await createUser();
+        await insertMessage(id, 'new', { labels: ['INBOX', 'UNREAD'] });
+        await insertMessage(id, 'old', { labels: ['INBOX'] });
+        const markMessagesRead = vi.fn().mockResolvedValue(undefined);
+        const gmail = { markMessagesRead } as unknown as GmailService;
+        const user = { id, email: 'nobody@example.com' };
+        const state = async () =>
+            Object.fromEntries(
+                (await getMessages(id)).map((m) => [
+                    m.gmail_message_id,
+                    [m.is_unread, m.labels.includes('UNREAD')],
+                ]),
+            );
+
+        await applyBulkAction(gmail, user, 'markRead', ['new', 'old']);
+        expect(markMessagesRead).toHaveBeenLastCalledWith(['new', 'old'], true);
+        expect(await state()).toEqual({
+            new: [false, false],
+            old: [false, false],
+        });
+
+        await applyBulkAction(gmail, user, 'markUnread', ['old', 'old']);
+        expect(markMessagesRead).toHaveBeenLastCalledWith(
+            ['old', 'old'],
+            false,
+        );
+        expect((await state()).old).toEqual([true, true]);
     });
 });

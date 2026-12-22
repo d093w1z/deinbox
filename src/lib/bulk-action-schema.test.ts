@@ -8,6 +8,12 @@ describe('BulkActionSchema', () => {
     it('accepts an id list or a filter that narrows', () => {
         expect(valid({ messageIds: ['a'] })).toBe(true);
         expect(valid({ messageIds: [] })).toBe(true);
+        expect(
+            BulkActionSchema.safeParse({
+                action: 'markRead',
+                messageIds: ['a'],
+            }).success,
+        ).toBe(true);
         expect(valid({ filter: { sender: 'a@b.com' } })).toBe(true);
         expect(valid({ filter: { days: '30', direction: 'older' } })).toBe(
             true,

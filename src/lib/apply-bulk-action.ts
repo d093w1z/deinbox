@@ -14,7 +14,8 @@ type BulkGmailMethod =
     | 'undeleteMessages'
     | 'archiveMessages'
     | 'unarchiveMessages'
-    | 'untrashMessages';
+    | 'untrashMessages'
+    | 'markMessagesRead';
 
 // 'delete' moves to Trash (removes INBOX, adds TRASH) rather than
 // permanently deleting — see the comment on GmailService.deleteMessages
@@ -23,8 +24,27 @@ type BulkGmailMethod =
 // guarding against double-adding a label that's already present.
 const ACTIONS: Record<
     BulkAction,
-    { gmail: BulkGmailMethod; labelSql: string }
+    {
+        gmail: BulkGmailMethod;
+        labelSql: string;
+        // Passed to the Gmail method after the ids.
+        arg?: boolean;
+        // Further columns to set; is_unread is stored beside the labels.
+        extraSql?: string;
+    }
 > = {
+    markRead: {
+        gmail: 'markMessagesRead',
+        arg: true,
+        labelSql: `array_remove(labels, 'UNREAD')`,
+        extraSql: ', is_unread = false',
+    },
+    markUnread: {
+        gmail: 'markMessagesRead',
+        arg: false,
+        labelSql: `labels || CASE WHEN 'UNREAD' = ANY(labels) THEN ARRAY[]::text[] ELSE ARRAY['UNREAD'] END`,
+        extraSql: ', is_unread = true',
+    },
     delete: {
         gmail: 'deleteMessages',
         labelSql: `array_remove(labels, 'INBOX') || CASE WHEN 'TRASH' = ANY(labels) THEN ARRAY[]::text[] ELSE ARRAY['TRASH'] END`,
@@ -57,7 +77,7 @@ export async function applyBulkAction(
     action: BulkAction,
     messageIds: string[],
 ): Promise<{ done: string[]; inboxIds: string[]; error?: unknown }> {
-    const { gmail: method, labelSql } = ACTIONS[action];
+    const { gmail: method, labelSql, arg, extraSql = '' } = ACTIONS[action];
     let processed = 0;
     let error: unknown;
 
@@ -71,9 +91,13 @@ export async function applyBulkAction(
     try {
         while (processed < messageIds.length) {
             const batch = messageIds.slice(processed, processed + BATCH_SIZE);
-            await gmail[method](batch);
+            if (method === 'markMessagesRead') {
+                await gmail.markMessagesRead(batch, arg ?? true);
+            } else {
+                await gmail[method](batch);
+            }
             await db.query(
-                `UPDATE email_messages SET labels = ${labelSql} WHERE user_id = $1 AND gmail_message_id = ANY($2)`,
+                `UPDATE email_messages SET labels = ${labelSql}${extraSql} WHERE user_id = $1 AND gmail_message_id = ANY($2)`,
                 [user.id, batch],
             );
             processed += batch.length;

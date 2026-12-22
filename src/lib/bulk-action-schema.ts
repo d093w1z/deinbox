@@ -36,6 +36,8 @@ export const BulkActionSchema = z
             'undelete',
             'unarchive',
             'untrash',
+            'markRead',
+            'markUnread',
         ]),
         messageIds: ids.optional(),
         filter: FilterSchema.optional(),
@@ -45,4 +47,5 @@ export const BulkActionSchema = z
         'Provide either messageIds or filter',
     );
 
+export type BulkFilter = z.infer<typeof FilterSchema>;
 export type BulkAction = z.infer<typeof BulkActionSchema>['action'];

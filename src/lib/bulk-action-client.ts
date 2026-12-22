@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 import type { BulkAction } from './bulk-action-schema';
+import type { BulkFilter } from './bulk-action-schema';
 import { MAX_BULK_IDS } from './bulk-action-schema';
 
 interface Result {
@@ -10,9 +11,7 @@ interface Result {
 
 // Either the messages themselves, or a filter the server resolves, so pages
 // showing groups never have to download every id.
-export type BulkTarget =
-    | string[]
-    | { filter: { sender: string } | { category: string }; count: number };
+export type BulkTarget = string[] | { filter: BulkFilter; count: number };
 
 // Sends as many requests as the API's id limit needs, stopping at the first
 // one that doesn't fully succeed.
@@ -80,7 +79,7 @@ async function undo(
 // The one way the UI trashes or archives mail: confirms multi-message
 // deletes, reports failures and offers undo.
 export async function runBulkAction(
-    action: 'delete' | 'archive',
+    action: 'delete' | 'archive' | 'markRead' | 'markUnread',
     target: BulkTarget,
     {
         onDone,
@@ -109,6 +108,13 @@ export async function runBulkAction(
 
     onDone(result.done);
     const count = emails(result.done.length);
+    if (action === 'markRead' || action === 'markUnread') {
+        // Harmless and undone by the opposite button, so no undo toast.
+        toast.success(
+            `Marked ${count} as ${action === 'markRead' ? 'read' : 'unread'}`,
+        );
+        return;
+    }
     toast.success(
         action === 'delete' ? `Moved ${count} to Trash` : `Archived ${count}`,
         {

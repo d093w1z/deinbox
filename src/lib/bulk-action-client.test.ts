@@ -36,6 +36,22 @@ describe('runBulkAction', () => {
         expect(sent).toEqual([]);
     });
 
+    it('marks as read without confirming or offering undo', async () => {
+        const sent = stubApi();
+        const confirm = vi.fn();
+        vi.stubGlobal('window', { confirm });
+        const onDone = vi.fn();
+
+        await runBulkAction('markRead', ['a', 'b'], { onDone });
+
+        expect(confirm).not.toHaveBeenCalled();
+        expect(sent[0].action).toBe('markRead');
+        expect(onDone).toHaveBeenCalledWith(['a', 'b']);
+        expect(toast.success).toHaveBeenLastCalledWith(
+            'Marked 2 emails as read',
+        );
+    });
+
     it('splits selections larger than the API accepts', async () => {
         const sent = stubApi();
         const onDone = vi.fn();
