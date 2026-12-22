@@ -65,3 +65,15 @@ describe('parseSearchQuery', () => {
         expect(parseSearchQuery('   ').freeText).toBe('');
     });
 });
+
+describe('size operators', () => {
+    it('reads larger: and smaller: with Gmail-style units', () => {
+        expect(parseSearchQuery('larger:5m').largerBytes).toBe(5 * 1024 ** 2);
+        expect(parseSearchQuery('smaller:200k').smallerBytes).toBe(200 * 1024);
+        expect(parseSearchQuery('larger:1500').largerBytes).toBe(1500);
+    });
+
+    it('treats a bad size as free text', () => {
+        expect(parseSearchQuery('larger:big').freeText).toBe('larger:big');
+    });
+});

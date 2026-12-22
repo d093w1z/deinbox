@@ -140,6 +140,14 @@ export async function buildMessageFilter(
                 `date >= NOW() - ($${values.length} || ' days')::interval`,
             );
         }
+        if (parsed.largerBytes !== undefined) {
+            values.push(parsed.largerBytes);
+            conditions.push(`size_bytes > $${values.length}`);
+        }
+        if (parsed.smallerBytes !== undefined) {
+            values.push(parsed.smallerBytes);
+            conditions.push(`size_bytes < $${values.length}`);
+        }
         if (parsed.category) {
             values.push(parsed.category);
             conditions.push(`category = $${values.length}`);

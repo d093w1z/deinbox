@@ -31,4 +31,14 @@ describe('resolveFilteredMessageIds', () => {
             [],
         );
     });
+
+    it('filters by size', async () => {
+        const { id } = await createUser();
+        await insertMessage(id, 'small', { size: 100 });
+        await insertMessage(id, 'big', { size: 5000 });
+
+        const find = (q: string) => resolveFilteredMessageIds(id, { q });
+        expect(await find('larger:1k')).toEqual(['big']);
+        expect(await find('smaller:1k')).toEqual(['small']);
+    });
 });
