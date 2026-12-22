@@ -1,4 +1,6 @@
 import { toast } from 'sonner';
+import { confirmAction } from './confirm-dialog';
+import { formatBytes } from './format-bytes';
 import type { BulkAction } from './bulk-action-schema';
 import type { BulkFilter } from './bulk-action-schema';
 import { MAX_BULK_IDS } from './bulk-action-schema';
@@ -51,6 +53,38 @@ async function send(action: BulkAction, target: BulkTarget): Promise<Result> {
     return result;
 }
 
+// What the action covers, from the server's copy of the messages. Failing to
+// get it only costs the extra detail, never the confirmation.
+async function previewLines(target: BulkTarget): Promise<string[]> {
+    if (Array.isArray(target) && target.length > MAX_BULK_IDS) return [];
+    const body = Array.isArray(target)
+        ? { messageIds: target }
+        : { filter: target.filter };
+    const res = await fetch('/api/analytics/bulk-preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete', ...body }),
+    }).catch(() => null);
+    const preview = (await res?.json().catch(() => null)) as {
+        total?: number;
+        bytes?: number;
+        oldest?: string | null;
+        categories?: { category: string; count: number }[];
+    } | null;
+    if (!res?.ok || !preview?.categories?.length) return [];
+
+    const lines = preview.categories.map(
+        (c) => `${c.count.toLocaleString('en-US')} ${c.category}`,
+    );
+    lines.push(`Size: ${formatBytes(preview.bytes ?? 0)}`);
+    if (preview.oldest) {
+        lines.push(
+            `Oldest: ${new Date(preview.oldest).toLocaleDateString('en-US')}`,
+        );
+    }
+    return lines;
+}
+
 const emails = (n: number) => `${n} email${n === 1 ? '' : 's'}`;
 
 async function undo(
@@ -90,7 +124,14 @@ export async function runBulkAction(
     if (
         action === 'delete' &&
         total > 1 &&
-        !window.confirm(`Move ${emails(total)} to Trash?`)
+        !(await confirmAction({
+            title: `Move ${emails(total)} to Trash?`,
+            description:
+                'You can undo this for 15 seconds after, and Gmail keeps trashed mail for 30 days before removing it.',
+            details: await previewLines(target),
+            confirmLabel: `Move ${emails(total)} to Trash`,
+            destructive: true,
+        }))
     ) {
         return;
     }
