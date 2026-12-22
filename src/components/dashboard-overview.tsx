@@ -1,4 +1,3 @@
-import { Badge } from '@/components/ui/badge';
 import { formatBytes } from '@/lib/format-bytes';
 import {
     Card,
@@ -8,14 +7,8 @@ import {
     CardTitle,
 } from '@/components/ui/card';
 import { MonthlyEmailChart } from '@/components/monthly-email-chart';
-import {
-    IconArchive,
-    IconDatabase,
-    IconMail,
-    IconMailOff,
-    IconSparkles,
-    IconUsers,
-} from '@tabler/icons-react';
+import { IconSparkles } from '@tabler/icons-react';
+import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 
 interface OverviewStats {
@@ -35,6 +28,9 @@ interface TopSender {
 interface CategoryBreakdown {
     category: string;
     count: string | number;
+    size_bytes: string | number;
+    unread_count: string | number;
+    oldest: string | null;
 }
 
 interface StorageByCategoryRow {
@@ -56,141 +52,141 @@ const CATEGORY_LABELS: Record<string, string> = {
     promotions: 'Promotions',
     updates: 'Updates',
     forums: 'Forums',
-    spam: 'Spam',
-    trash: 'Trash',
 };
 
-const QUICK_ACTIONS = [
-    {
-        href: '/suggestions',
-        label: 'Suggestions',
-        description: 'AI cleanup ideas',
-        icon: IconSparkles,
-    },
-    {
-        href: '/emails',
-        label: 'Browse Emails',
-        description: 'Filter & clean up',
-        icon: IconArchive,
-    },
-    {
-        href: '/unsubscribe',
-        label: 'Unsubscribe',
-        description: 'Cut the noise',
-        icon: IconMailOff,
-    },
-    {
-        href: '/sender-groups',
-        label: 'Sender Groups',
-        description: 'By who sent it',
-        icon: IconUsers,
-    },
-] as const;
+// What to do with each kind of mail. Primary is conversation, so it is only
+// ever offered for review, never for cleanup.
+const SUGGESTED_ACTION: Record<string, string> = {
+    promotions: 'Review, then archive or delete',
+    social: 'Archive in bulk',
+    updates: 'Review',
+    forums: 'Review',
+    primary: 'Keep',
+};
 
 export function DashboardOverview({ data }: { data: DashboardOverviewData }) {
     const { overview, topSenders, categoryBreakdown, storageByCategory } = data;
+    const total = Number(overview.total_emails);
+    const unread = Number(overview.unread_count);
+
+    const opportunities = categoryBreakdown.slice().sort((a, b) => {
+        // Cleanable mail first, biggest first; Primary last.
+        if ((a.category === 'primary') !== (b.category === 'primary')) {
+            return a.category === 'primary' ? 1 : -1;
+        }
+        return Number(b.size_bytes) - Number(a.size_bytes);
+    });
 
     return (
         <div className='flex flex-col gap-6 px-4 lg:px-6'>
-            <div className='grid grid-cols-2 gap-4 @xl/main:grid-cols-4'>
-                <Card>
-                    <CardHeader className='gap-1'>
-                        <CardDescription className='flex items-center gap-1.5'>
-                            <IconMail className='size-3.5' />
-                            Total emails
-                        </CardDescription>
-                        <CardTitle className='text-2xl font-semibold tabular-nums'>
-                            {Number(overview.total_emails).toLocaleString(
-                                'en-US',
-                            )}
-                        </CardTitle>
-                    </CardHeader>
-                </Card>
-                <Card>
-                    <CardHeader className='gap-1'>
-                        <CardDescription className='flex items-center gap-1.5'>
-                            <IconMail className='size-3.5' />
-                            Unread
-                        </CardDescription>
-                        <CardTitle className='text-2xl font-semibold tabular-nums'>
-                            {Number(overview.unread_count).toLocaleString(
-                                'en-US',
-                            )}
-                        </CardTitle>
-                    </CardHeader>
-                </Card>
-                <Card>
-                    <CardHeader className='gap-1'>
-                        <CardDescription className='flex items-center gap-1.5'>
-                            <IconDatabase className='size-3.5' />
-                            Storage used
-                        </CardDescription>
-                        <CardTitle className='text-2xl font-semibold tabular-nums'>
-                            {formatBytes(Number(overview.total_size_bytes))}
-                        </CardTitle>
-                    </CardHeader>
-                </Card>
-                <Card>
-                    <CardHeader className='gap-1'>
-                        <CardDescription className='flex items-center gap-1.5'>
-                            <IconUsers className='size-3.5' />
-                            Unique senders
-                        </CardDescription>
-                        <CardTitle className='text-2xl font-semibold tabular-nums'>
-                            {Number(overview.unique_senders).toLocaleString(
-                                'en-US',
-                            )}
-                        </CardTitle>
-                    </CardHeader>
-                </Card>
-            </div>
+            <section className='flex flex-wrap items-center gap-x-8 gap-y-3 rounded-lg border px-4 py-3'>
+                <Stat label='Emails' value={total.toLocaleString('en-US')} />
+                <Stat label='Unread' value={unread.toLocaleString('en-US')} />
+                <Stat
+                    label='Storage'
+                    value={formatBytes(Number(overview.total_size_bytes))}
+                />
+                <Stat
+                    label='Senders'
+                    value={Number(overview.unique_senders).toLocaleString(
+                        'en-US',
+                    )}
+                />
+                <Button asChild className='ml-auto'>
+                    <Link href='/suggestions'>
+                        <IconSparkles />
+                        Review suggestions
+                    </Link>
+                </Button>
+            </section>
 
-            <div className='grid grid-cols-2 gap-3 sm:grid-cols-4'>
-                {QUICK_ACTIONS.map(
-                    ({ href, label, description, icon: Icon }) => (
-                        <Link
-                            key={href}
-                            href={href}
-                            className='hover:bg-accent flex items-center gap-3 rounded-lg border p-3 transition-colors'
-                        >
-                            <div className='bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-full'>
-                                <Icon className='size-4' />
-                            </div>
-                            <div className='min-w-0'>
-                                <p className='truncate text-sm font-medium'>
-                                    {label}
-                                </p>
-                                <p className='text-muted-foreground truncate text-xs'>
-                                    {description}
-                                </p>
-                            </div>
-                        </Link>
-                    ),
-                )}
-            </div>
-
-            <MonthlyEmailChart storageByCategory={storageByCategory} />
+            <section className='flex flex-col gap-2'>
+                <div>
+                    <h2 className='text-sm font-medium'>
+                        Cleanup opportunities
+                    </h2>
+                    <p className='text-muted-foreground text-sm'>
+                        Largest first. Nothing is changed until you review it.
+                    </p>
+                </div>
+                <div className='overflow-hidden rounded-lg border'>
+                    <table className='w-full text-sm'>
+                        <thead className='bg-muted text-muted-foreground text-left'>
+                            <tr>
+                                <th className='px-3 py-2 font-medium'>Group</th>
+                                <th className='px-3 py-2 text-right font-medium'>
+                                    Emails
+                                </th>
+                                <th className='hidden px-3 py-2 text-right font-medium sm:table-cell'>
+                                    Size
+                                </th>
+                                <th className='hidden px-3 py-2 text-right font-medium md:table-cell'>
+                                    Oldest
+                                </th>
+                                <th className='hidden px-3 py-2 font-medium lg:table-cell'>
+                                    Suggested action
+                                </th>
+                                <th className='px-3 py-2'>
+                                    <span className='sr-only'>Review</span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody className='divide-y tabular-nums'>
+                            {opportunities.map((c) => (
+                                <tr key={c.category}>
+                                    <td className='px-3 py-2 font-medium'>
+                                        {CATEGORY_LABELS[c.category] ??
+                                            c.category}
+                                    </td>
+                                    <td className='px-3 py-2 text-right'>
+                                        {Number(c.count).toLocaleString(
+                                            'en-US',
+                                        )}
+                                    </td>
+                                    <td className='text-muted-foreground hidden px-3 py-2 text-right sm:table-cell'>
+                                        {formatBytes(Number(c.size_bytes))}
+                                    </td>
+                                    <td className='text-muted-foreground hidden px-3 py-2 text-right md:table-cell'>
+                                        {c.oldest
+                                            ? new Date(
+                                                  c.oldest,
+                                              ).toLocaleDateString('en-US')
+                                            : '–'}
+                                    </td>
+                                    <td className='text-muted-foreground hidden px-3 py-2 lg:table-cell'>
+                                        {SUGGESTED_ACTION[c.category] ??
+                                            'Review'}
+                                    </td>
+                                    <td className='px-3 py-2 text-right'>
+                                        <Button
+                                            asChild
+                                            variant='outline'
+                                            size='sm'
+                                        >
+                                            <Link
+                                                href={`/emails?category=${c.category}`}
+                                            >
+                                                Review
+                                                <span className='sr-only'>
+                                                    {' '}
+                                                    {
+                                                        CATEGORY_LABELS[
+                                                            c.category
+                                                        ]
+                                                    }
+                                                </span>
+                                            </Link>
+                                        </Button>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
 
             <div className='grid grid-cols-1 gap-4 @2xl/main:grid-cols-2'>
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Categories</CardTitle>
-                        <CardDescription>
-                            Breakdown of your synced inbox
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className='flex flex-wrap gap-1.5'>
-                        {categoryBreakdown
-                            .slice()
-                            .sort((a, b) => Number(b.count) - Number(a.count))
-                            .map((c) => (
-                                <Badge key={c.category} variant='outline'>
-                                    {CATEGORY_LABELS[c.category] ?? c.category}:{' '}
-                                    {Number(c.count).toLocaleString('en-US')}
-                                </Badge>
-                            ))}
-                    </CardContent>
-                </Card>
+                <MonthlyEmailChart storageByCategory={storageByCategory} />
 
                 <Card>
                     <CardHeader>
@@ -202,26 +198,36 @@ export function DashboardOverview({ data }: { data: DashboardOverviewData }) {
                     <CardContent>
                         <ul className='flex flex-col gap-2'>
                             {topSenders.slice(0, 5).map((sender) => (
-                                <li
-                                    key={sender.sender_email}
-                                    className='flex items-center justify-between gap-2 text-sm'
-                                >
-                                    <span className='truncate'>
-                                        {sender.sender_name ||
-                                            sender.sender_email}
-                                    </span>
-                                    <Badge
-                                        variant='secondary'
-                                        className='shrink-0'
+                                <li key={sender.sender_email}>
+                                    <Link
+                                        href={`/emails?sender=${encodeURIComponent(sender.sender_email)}`}
+                                        className='hover:bg-accent flex items-center justify-between gap-2 rounded-md px-1 py-0.5 text-sm'
                                     >
-                                        {sender.total_emails}
-                                    </Badge>
+                                        <span className='truncate'>
+                                            {sender.sender_name ||
+                                                sender.sender_email}
+                                        </span>
+                                        <span className='text-muted-foreground shrink-0 tabular-nums'>
+                                            {sender.total_emails.toLocaleString(
+                                                'en-US',
+                                            )}
+                                        </span>
+                                    </Link>
                                 </li>
                             ))}
                         </ul>
                     </CardContent>
                 </Card>
             </div>
+        </div>
+    );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+    return (
+        <div>
+            <p className='text-muted-foreground text-xs'>{label}</p>
+            <p className='text-xl font-semibold tabular-nums'>{value}</p>
         </div>
     );
 }

@@ -153,6 +153,24 @@ class GmailService {
         }
     }
 
+    async markMessagesRead(messageIds: string[], read: boolean): Promise<void> {
+        try {
+            for (const chunk of chunkForBatch(messageIds)) {
+                await this.gmail.users.messages.batchModify({
+                    userId: 'me',
+                    requestBody: read
+                        ? { ids: chunk, removeLabelIds: ['UNREAD'] }
+                        : { ids: chunk, addLabelIds: ['UNREAD'] },
+                });
+            }
+
+            await this.invalidateMessageCaches();
+        } catch (error) {
+            console.error('Error marking messages:', error);
+            mapGmailError(error);
+        }
+    }
+
     async getUnsubscribeInfo(): Promise<UnsubscribeInfo[]> {
         const cacheKey = this.getCacheKey('unsubscribe');
 
