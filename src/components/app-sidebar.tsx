@@ -3,17 +3,16 @@
 import * as React from 'react';
 import {
     FolderSync,
-    Frame,
     Inbox,
     LayoutDashboardIcon,
-    LucideBrushCleaning,
+    Layers,
     Mail,
-    Map,
-    PieChart,
     Settings2,
+    Sparkles,
+    Users,
 } from 'lucide-react';
 
-import { NavMain } from '@/components/nav-main';
+import { NavMain, type NavGroup } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
 import {
     Sidebar,
@@ -24,85 +23,36 @@ import {
     SidebarRail,
 } from '@/components/ui/sidebar';
 import { useSession } from 'next-auth/react';
+import Link from 'next/link';
 import { Logo } from './logo';
 
-// This is sample data.
-const data = {
-    teams: [
-        {
-            name: 'Deinbox',
-            logo: Logo,
-            plan: 'Enterprise',
-        },
-    ],
-    navMain: [
-        {
-            title: 'Sync Status',
-            url: '/sync-status',
-            icon: FolderSync,
-            isActive: true,
-        },
-        {
-            title: 'Dashboard',
-            url: '/dashboard',
-            icon: LayoutDashboardIcon,
-            isActive: true,
-        },
-        {
-            title: 'Emails',
-            url: '/emails',
-            icon: Inbox,
-            isActive: true,
-        },
-        {
-            title: 'Clean Inbox',
-            url: '#',
-            icon: LucideBrushCleaning,
-            isActive: true,
-            items: [
-                {
-                    title: 'Suggestions',
-                    url: '/suggestions',
-                },
-                {
-                    title: 'Sender Groups',
-                    url: '/sender-groups',
-                },
-                {
-                    title: 'Category Groups',
-                    url: '/category-groups',
-                },
-            ],
-        },
-        {
-            title: 'Unsubscribe',
-            url: '/unsubscribe',
-            icon: Mail,
-        },
-        {
-            title: 'Settings',
-            url: '/settings',
-            icon: Settings2,
-        },
-    ],
-    projects: [
-        {
-            name: 'Design Engineering',
-            url: '#',
-            icon: Frame,
-        },
-        {
-            name: 'Sales & Marketing',
-            url: '#',
-            icon: PieChart,
-        },
-        {
-            name: 'Travel',
-            url: '#',
-            icon: Map,
-        },
-    ],
-};
+const navGroups: NavGroup[] = [
+    {
+        label: 'Overview',
+        items: [
+            {
+                title: 'Dashboard',
+                url: '/dashboard',
+                icon: LayoutDashboardIcon,
+            },
+            { title: 'Sync status', url: '/sync-status', icon: FolderSync },
+        ],
+    },
+    {
+        label: 'Email management',
+        items: [
+            { title: 'All emails', url: '/emails', icon: Inbox },
+            { title: 'Suggestions', url: '/suggestions', icon: Sparkles },
+            { title: 'Senders', url: '/sender-groups', icon: Users },
+            { title: 'Categories', url: '/category-groups', icon: Layers },
+            { title: 'Unsubscribe', url: '/unsubscribe', icon: Mail },
+        ],
+    },
+    {
+        label: 'System',
+        items: [{ title: 'Settings', url: '/settings', icon: Settings2 }],
+    },
+];
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     const { data: session, status } = useSession();
@@ -131,30 +81,20 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             avatar: session.user?.image || avatarUrl,
         };
     }, [status, session, avatarUrl]);
-    const [activeTeam] = React.useState(data.teams[0]);
     return (
         <Sidebar collapsible='icon' {...props}>
             <SidebarHeader>
-                {/* <TeamSwitcher teams={data.teams} /> */}
-                <SidebarMenuButton
-                    size='lg'
-                    className='data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground'
-                >
-                    <div className='bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg'>
-                        <activeTeam.logo className='size-auto' />
-                    </div>
-                    <div className='grid flex-1 text-left text-sm leading-tight'>
-                        <span className='truncate font-medium'>
-                            {activeTeam.name}
-                        </span>
-                        <span className='truncate text-xs'>
-                            {activeTeam.plan}
-                        </span>
-                    </div>
+                <SidebarMenuButton size='lg' asChild>
+                    <Link href='/dashboard'>
+                        <div className='bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg'>
+                            <Logo className='size-auto' />
+                        </div>
+                        <span className='truncate font-medium'>DeInbox</span>
+                    </Link>
                 </SidebarMenuButton>
             </SidebarHeader>
             <SidebarContent>
-                <NavMain items={data.navMain} />
+                <NavMain groups={navGroups} />
             </SidebarContent>
             <SidebarFooter>
                 <NavUser user={user} />
