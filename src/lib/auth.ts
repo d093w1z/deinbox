@@ -30,6 +30,7 @@ export const authOptions: NextAuthOptions = {
     callbacks: {
         async jwt({ token, account }) {
             if (account) {
+                delete token.error;
                 token.accessToken = account.access_token;
                 token.refreshToken =
                     account.refresh_token ?? token.refreshToken;
@@ -42,7 +43,12 @@ export const authOptions: NextAuthOptions = {
                             account.id_token.split('.')[1],
                             'base64',
                         ).toString(),
-                    );
+                    ) as {
+                        sub: string;
+                        name: string;
+                        email: string;
+                        picture?: string;
+                    };
 
                     token.sub = data.sub;
                     token.name = data.name;
@@ -62,6 +68,11 @@ export const authOptions: NextAuthOptions = {
                 });
             }
 
+            // Google rejected the refresh token; only signing in again helps.
+            if (token.error && !account) {
+                return token;
+            }
+
             // Token still valid
             if (Date.now() < token.accessTokenExpires!) {
                 return token;
@@ -72,8 +83,7 @@ export const authOptions: NextAuthOptions = {
         },
 
         session({ session, token }) {
-            session.accessToken = token.accessToken;
-            session.expires = token.accessTokenExpires!;
+            session.error = token.error;
 
             session.user = {
                 id: token.sub!,
@@ -89,7 +99,7 @@ export const authOptions: NextAuthOptions = {
 
     pages: {
         signIn: '/login',
-        error: '/auth/error',
+        error: '/login',
     },
 };
 
@@ -108,6 +118,10 @@ async function refreshAccessToken(token: JWT): Promise<JWT> {
             accessTokenExpires: Date.now() + refreshed.expiresIn * 1000,
         };
     } catch (error) {
-        return { ...token, error: 'RefreshAccessTokenError' };
+        console.error('Failed to refresh access token:', error);
+        // Anything else (network, Google outage) is retried next request.
+        return String(error).includes('invalid_grant')
+            ? { ...token, error: 'RefreshAccessTokenError' }
+            : token;
     }
 }

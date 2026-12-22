@@ -1,9 +1,6 @@
-'use client';
-import { useSession } from 'next-auth/react';
+import { getServerSession } from 'next-auth';
 import { redirect } from 'next/navigation';
 
-export default function Home() {
-    const { data: session, status } = useSession();
-    if (status === 'authenticated') redirect('/dashboard');
-    redirect('/login');
+export default async function Home() {
+    redirect((await getServerSession()) ? '/dashboard' : '/login');
 }

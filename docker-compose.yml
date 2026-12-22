@@ -3,6 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: dev
     container_name: deinbox-app
     mem_limit: 4g
     cpus: 4
@@ -13,6 +14,8 @@ services:
       - "3000:3000"
     env_file: .env
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -30,10 +33,25 @@ services:
       - /app/node_modules
     command: ["npm", "run", "dev"]  # change to "start" for production
 
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - .:/app
+      - /app/node_modules
+    command: ["npm", "run", "migrate"]
+
   worker:
     build:
       context: .
       dockerfile: Dockerfile
+      target: dev
     container_name: deinbox-worker
     mem_limit: 2g
     cpus: 2
@@ -42,6 +60,8 @@ services:
       - 1.1.1.1
     env_file: .env
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis-bullmq:
@@ -67,10 +87,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
-      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER"]
@@ -82,7 +100,7 @@ services:
     container_name: adminer
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
 
   redis:
     image: redis:7-alpine
@@ -93,7 +111,7 @@ services:
       --maxmemory 2gb
       --maxmemory-policy allkeys-lru
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_cache_data:/data
     healthcheck:
@@ -111,7 +129,7 @@ services:
       --appendonly yes
       --maxmemory-policy noeviction
     ports:
-      - "6380:6379"
+      - "127.0.0.1:6380:6379"
     volumes:
       - redis_bullmq_data:/data
     healthcheck:

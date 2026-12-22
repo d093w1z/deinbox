@@ -1,11 +1,10 @@
+import { getUserId } from '@/lib/user-id';
 import { db } from '@/lib/db';
-import { getCacheService } from '@/lib/redis';
+import { NOT_TRASHED } from '@/lib/message-row';
+import { getCacheService, userCacheKey } from '@/lib/redis';
 import { getServerSession } from 'next-auth';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-
-const UserIdSchema = z.object({ id: z.string().uuid() });
 
 interface OverviewStats {
     total_emails: string | number;
@@ -46,7 +45,7 @@ export async function GET(_req: NextRequest) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const cacheKey = `analysis:overview:${session.user.email}`;
+    const cacheKey = userCacheKey(session.user.email, 'analytics', 'overview');
 
     const cached = await cache.get(cacheKey);
     if (cached) {
@@ -54,20 +53,13 @@ export async function GET(_req: NextRequest) {
     }
 
     try {
-        const userResult = await db.query(
-            'SELECT id FROM users WHERE email = $1',
-            [session.user.email],
-        );
-        const users = UserIdSchema.array().parse(userResult.rows);
-
-        if (!users[0]) {
+        const userId = await getUserId(session.user.email);
+        if (!userId) {
             return NextResponse.json(
                 { error: 'User not found' },
                 { status: 404 },
             );
         }
-
-        const userId = users[0].id;
 
         const [overview, topSenders, categoryBreakdown, storageByCategory] =
             await Promise.all([
@@ -80,7 +72,7 @@ export async function GET(_req: NextRequest) {
                         MIN(date) AS oldest_email,
                         MAX(date) AS newest_email
                      FROM email_messages
-                     WHERE user_id = $1`,
+                     WHERE user_id = $1 AND ${NOT_TRASHED}`,
                     [userId],
                 ),
 
@@ -105,7 +97,7 @@ export async function GET(_req: NextRequest) {
                         COALESCE(SUM(size_bytes), 0) AS size_bytes,
                         SUM(CASE WHEN is_unread THEN 1 ELSE 0 END) AS unread_count
                      FROM email_messages
-                     WHERE user_id = $1
+                     WHERE user_id = $1 AND ${NOT_TRASHED}
                      GROUP BY category`,
                     [userId],
                 ),
@@ -117,7 +109,7 @@ export async function GET(_req: NextRequest) {
                         COUNT(*) AS count,
                         COALESCE(SUM(size_bytes), 0) AS size_bytes
                      FROM email_messages
-                     WHERE user_id = $1
+                     WHERE user_id = $1 AND ${NOT_TRASHED}
                      GROUP BY DATE_TRUNC('month', date), category
                      ORDER BY month DESC
                      LIMIT 100`,

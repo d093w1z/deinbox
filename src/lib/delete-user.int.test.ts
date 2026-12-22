@@ -1,0 +1,36 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createUser, insertMessage } from '../../test/helpers';
+import { db } from './db';
+import { deleteUser } from './delete-user';
+
+const count = async (table: string, column: string, id: string) =>
+    Number(
+        (
+            await db.query<{ n: string }>(
+                `SELECT count(*) AS n FROM ${table} WHERE ${column} = $1`,
+                [id],
+            )
+        ).rows[0].n,
+    );
+
+describe('deleteUser', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('removes the user and their rows even if revoking fails', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+        const { id } = await createUser();
+        const other = await createUser();
+        await insertMessage(id, 'mine');
+        await insertMessage(other.id, 'theirs');
+        const { rows } = await db.query<{ email: string }>(
+            'SELECT email FROM users WHERE id = $1',
+            [id],
+        );
+
+        expect(await deleteUser(rows[0].email)).toEqual({ revoked: false });
+
+        expect(await count('users', 'id', id)).toBe(0);
+        expect(await count('email_messages', 'user_id', id)).toBe(0);
+        expect(await count('email_messages', 'user_id', other.id)).toBe(1);
+    });
+});

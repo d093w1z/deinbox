@@ -1,4 +1,5 @@
 import { db } from '@/lib/db';
+import { NOT_TRASHED } from '@/lib/message-row';
 import { getCacheService } from '@/lib/redis';
 import { parseSearchQuery } from '@/lib/search-query';
 
@@ -16,6 +17,7 @@ export interface MessageFilterParams {
     q?: string;
     sender?: string;
     label?: string;
+    ids?: string[];
     previewId?: string;
 }
 
@@ -64,6 +66,10 @@ export async function buildMessageFilter(
         values.push(params.label);
         conditions.push(`$${values.length} = ANY(labels)`);
     }
+    if (params.ids?.length) {
+        values.push(params.ids);
+        conditions.push(`gmail_message_id = ANY($${values.length})`);
+    }
     if (params.previewId) {
         const preview = await getCacheService().get<PreviewSet>(
             `email-preview:${params.previewId}`,
@@ -84,6 +90,12 @@ export async function buildMessageFilter(
     // older_than:, newer_than:, category:, label:). These combine with
     // the explicit params above via AND.
     const parsed = params.q ? parseSearchQuery(params.q) : null;
+
+    const labels = [params.label, parsed?.label?.toUpperCase()];
+    if (!labels.includes('TRASH') && !labels.includes('SPAM')) {
+        conditions.push(NOT_TRASHED);
+    }
+
     if (parsed) {
         if (parsed.from) {
             values.push(`%${parsed.from}%`);
@@ -148,17 +160,26 @@ export async function buildMessageFilter(
     return { conditions, values };
 }
 
+// ponytail: one request per filter action, so a group beyond this needs a
+// second click (and a second archive of it would find the same messages).
+const MAX_FILTER_RESOLVE = 100_000;
+
 // Resolves every gmail_message_id matching a filter — no LIMIT. Used by
 // the "select all N matching this filter" bulk action path, capped at a
 // safety ceiling so a runaway filter can't try to bulk-act on an entire
 // mailbox in one call.
-const MAX_FILTER_RESOLVE = 20000;
-
 export async function resolveFilteredMessageIds(
     userId: string,
     params: MessageFilterParams,
 ): Promise<string[]> {
     const { conditions, values } = await buildMessageFilter(userId, params);
+
+    // Some values add no condition at all (from:"" in the search box), and
+    // acting on the whole mailbox is never what was asked for.
+    const narrows = conditions.some(
+        (c) => c !== 'user_id = $1' && c !== NOT_TRASHED,
+    );
+    if (!narrows) return [];
 
     const result = await db.query<{ gmail_message_id: string }>(
         `SELECT gmail_message_id

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { AppSidebar } from '@/components/app-sidebar';
 import {
     Breadcrumb,
@@ -14,6 +15,8 @@ import { Separator } from '@radix-ui/react-separator';
 import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';
 import { Suspense } from 'react';
+
+export const metadata: Metadata = { title: 'Sync Status' };
 
 export default async function SyncStatusLayout({
     children,
@@ -37,7 +40,11 @@ export default async function SyncStatusLayout({
                         <Breadcrumb>
                             <BreadcrumbList>
                                 <BreadcrumbItem>
-                                    <BreadcrumbPage>Sync Status</BreadcrumbPage>
+                                    <h1>
+                                        <BreadcrumbPage>
+                                            Sync Status
+                                        </BreadcrumbPage>
+                                    </h1>
                                 </BreadcrumbItem>
                             </BreadcrumbList>
                         </Breadcrumb>

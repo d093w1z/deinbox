@@ -15,7 +15,10 @@ export async function refreshGoogleAccessToken(
         }),
     });
 
-    const data: Record<string, unknown> = await response.json();
+    const data: Record<string, unknown> = (await response.json()) as Record<
+        string,
+        unknown
+    >;
 
     if (!response.ok) {
         throw new Error(

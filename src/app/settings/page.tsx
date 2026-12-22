@@ -1,5 +1,6 @@
 'use client';
 
+import { DeleteDataCard } from '@/components/delete-data-card';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -153,6 +154,8 @@ export default function SettingsPage() {
                     </p>
                 </CardContent>
             </Card>
+
+            <DeleteDataCard />
         </div>
     );
 }

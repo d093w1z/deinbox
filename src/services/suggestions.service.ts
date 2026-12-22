@@ -1,7 +1,7 @@
 import { db } from '@/lib/db';
 import { updateJobStatus } from '@/lib/sync-job';
 import type { MessageRow } from '@/lib/message-row';
-import { mapMessageRowToEmail } from '@/lib/message-row';
+import { mapMessageRowToEmail, NOT_TRASHED } from '@/lib/message-row';
 import { AICategorizerService } from '@/lib/ai-categorizer';
 import type { Email } from '@/types/EmailSchema';
 
@@ -20,7 +20,7 @@ export class SuggestionsService {
             await updateJobStatus(jobId, 'processing', 0, 0);
 
             const countResult = await db.query<{ count: string }>(
-                'SELECT COUNT(*) FROM email_messages WHERE user_id = $1',
+                `SELECT COUNT(*) FROM email_messages WHERE user_id = $1 AND ${NOT_TRASHED}`,
                 [userId],
             );
             const total = Number(countResult.rows[0]?.count ?? 0);
@@ -41,7 +41,7 @@ export class SuggestionsService {
                         snippet, size_bytes, labels, category, is_unread,
                         has_attachment
                      FROM email_messages
-                     WHERE user_id = $1
+                     WHERE user_id = $1 AND ${NOT_TRASHED}
                      ORDER BY date DESC
                      LIMIT $2 OFFSET $3`,
                     [userId, BATCH_SIZE, offset],

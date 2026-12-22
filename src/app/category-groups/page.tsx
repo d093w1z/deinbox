@@ -1,5 +1,7 @@
 'use client';
 
+import { runBulkAction } from '@/lib/bulk-action-client';
+import { formatBytes } from '@/lib/format-bytes';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,7 +16,7 @@ import { NoSyncedData } from '@/components/no-synced-data';
 import { IconArchive, IconLoader, IconTrash } from '@tabler/icons-react';
 import { useSession } from 'next-auth/react';
 import { redirect } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 const CATEGORY_LABELS: Record<string, string> = {
     primary: 'Primary',
@@ -31,29 +33,6 @@ interface CategoryGroup {
     count: number;
     unread_count: number;
     total_size_bytes: number;
-    message_ids: string[];
-}
-
-function formatBytes(bytes: number): string {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return `${(bytes / Math.pow(k, i)).toFixed(1)} ${'BKMG'[i]}B`.replace(
-        'BB',
-        'B',
-    );
-}
-
-async function bulkAction(
-    action: 'delete' | 'archive',
-    messageIds: string[],
-): Promise<boolean> {
-    const res = await fetch('/api/gmail/bulk-action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, messageIds }),
-    });
-    return res.ok;
 }
 
 export default function CategoryGroupsPage() {
@@ -67,8 +46,7 @@ export default function CategoryGroupsPage() {
         redirect('/login');
     }
 
-    useEffect(() => {
-        if (status !== 'authenticated') return;
+    const load = useCallback(() => {
         fetch('/api/analytics/categories')
             .then((r) => r.json())
             .then((json: { categories: CategoryGroup[] }) =>
@@ -76,27 +54,28 @@ export default function CategoryGroupsPage() {
             )
             .catch(() => setError('Failed to load categories.'))
             .finally(() => setLoading(false));
-    }, [status]);
+    }, []);
 
-    const handleDelete = async (group: CategoryGroup) => {
-        setBusy(group.category);
-        const ok = await bulkAction('delete', group.message_ids);
-        if (ok) {
-            setGroups((prev) =>
-                prev.filter((g) => g.category !== group.category),
-            );
-        }
-        setBusy(null);
-    };
+    useEffect(() => {
+        if (status === 'authenticated') load();
+    }, [status, load]);
 
-    const handleArchive = async (group: CategoryGroup) => {
+    const handleAction = async (
+        action: 'delete' | 'archive',
+        group: CategoryGroup,
+    ) => {
         setBusy(group.category);
-        const ok = await bulkAction('archive', group.message_ids);
-        if (ok) {
-            setGroups((prev) =>
-                prev.filter((g) => g.category !== group.category),
-            );
-        }
+        const count = Number(group.count);
+        const target = { filter: { category: group.category }, count };
+        await runBulkAction(action, target, {
+            onDone: (done) => {
+                if (done.length < count) return load();
+                setGroups((prev) =>
+                    prev.filter((g) => g.category !== group.category),
+                );
+            },
+            onUndone: load,
+        });
         setBusy(null);
     };
 
@@ -170,7 +149,10 @@ export default function CategoryGroupsPage() {
                                             size='sm'
                                             disabled={busy === group.category}
                                             onClick={() =>
-                                                void handleArchive(group)
+                                                void handleAction(
+                                                    'archive',
+                                                    group,
+                                                )
                                             }
                                         >
                                             <IconArchive className='size-3.5' />
@@ -183,7 +165,10 @@ export default function CategoryGroupsPage() {
                                             size='sm'
                                             disabled={busy === group.category}
                                             onClick={() =>
-                                                void handleDelete(group)
+                                                void handleAction(
+                                                    'delete',
+                                                    group,
+                                                )
                                             }
                                         >
                                             <IconTrash className='size-3.5' />

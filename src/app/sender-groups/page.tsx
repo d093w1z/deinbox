@@ -1,5 +1,7 @@
 'use client';
 
+import { runBulkAction } from '@/lib/bulk-action-client';
+import { formatBytes } from '@/lib/format-bytes';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,7 +17,7 @@ import { IconArchive, IconLoader, IconTrash } from '@tabler/icons-react';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 interface SenderGroup {
     sender_email: string;
@@ -24,34 +26,13 @@ interface SenderGroup {
     unread_count: number;
     total_size_bytes: number;
     last_email_date: string;
-    message_ids: string[];
-}
-
-function formatBytes(bytes: number): string {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return `${(bytes / Math.pow(k, i)).toFixed(1)} ${'BKMG'[i]}B`.replace(
-        'BB',
-        'B',
-    );
-}
-
-async function bulkAction(
-    action: 'delete' | 'archive',
-    messageIds: string[],
-): Promise<boolean> {
-    const res = await fetch('/api/gmail/bulk-action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, messageIds }),
-    });
-    return res.ok;
 }
 
 export default function SenderGroupsPage() {
     const { status } = useSession();
     const [groups, setGroups] = useState<SenderGroup[]>([]);
+    const [total, setTotal] = useState(0);
+    const [limit, setLimit] = useState(100);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState<string | null>(null);
@@ -60,36 +41,37 @@ export default function SenderGroupsPage() {
         redirect('/login');
     }
 
-    useEffect(() => {
-        if (status !== 'authenticated') return;
-        fetch('/api/analytics/senders')
+    const load = useCallback(() => {
+        fetch(`/api/analytics/senders?limit=${limit}`)
             .then((r) => r.json())
-            .then((json: { senders: SenderGroup[] }) =>
-                setGroups(json.senders ?? []),
-            )
+            .then((json: { senders: SenderGroup[]; total: number }) => {
+                setGroups(json.senders ?? []);
+                setTotal(json.total ?? 0);
+            })
             .catch(() => setError('Failed to load senders.'))
             .finally(() => setLoading(false));
-    }, [status]);
+    }, [limit]);
 
-    const handleDelete = async (group: SenderGroup) => {
-        setBusy(group.sender_email);
-        const ok = await bulkAction('delete', group.message_ids);
-        if (ok) {
-            setGroups((prev) =>
-                prev.filter((g) => g.sender_email !== group.sender_email),
-            );
-        }
-        setBusy(null);
-    };
+    useEffect(() => {
+        if (status === 'authenticated') load();
+    }, [status, load]);
 
-    const handleArchive = async (group: SenderGroup) => {
+    const handleAction = async (
+        action: 'delete' | 'archive',
+        group: SenderGroup,
+    ) => {
         setBusy(group.sender_email);
-        const ok = await bulkAction('archive', group.message_ids);
-        if (ok) {
-            setGroups((prev) =>
-                prev.filter((g) => g.sender_email !== group.sender_email),
-            );
-        }
+        const count = Number(group.total_emails);
+        const target = { filter: { sender: group.sender_email }, count };
+        await runBulkAction(action, target, {
+            onDone: (done) => {
+                if (done.length < count) return load();
+                setGroups((prev) =>
+                    prev.filter((g) => g.sender_email !== group.sender_email),
+                );
+            },
+            onUndone: load,
+        });
         setBusy(null);
     };
 
@@ -115,7 +97,7 @@ export default function SenderGroupsPage() {
     return (
         <div className='px-4 lg:px-6'>
             <p className='text-muted-foreground mb-4 text-sm'>
-                {groups.length} senders
+                {groups.length} of {total} senders
             </p>
             <div className='overflow-hidden rounded-lg border'>
                 <Table>
@@ -175,10 +157,16 @@ export default function SenderGroupsPage() {
                                                 busy === group.sender_email
                                             }
                                             onClick={() =>
-                                                void handleArchive(group)
+                                                void handleAction(
+                                                    'archive',
+                                                    group,
+                                                )
                                             }
                                         >
                                             <IconArchive className='size-3.5' />
+                                            <span className='sr-only'>
+                                                Archive
+                                            </span>
                                         </Button>
                                         <Button
                                             variant='destructive'
@@ -187,10 +175,16 @@ export default function SenderGroupsPage() {
                                                 busy === group.sender_email
                                             }
                                             onClick={() =>
-                                                void handleDelete(group)
+                                                void handleAction(
+                                                    'delete',
+                                                    group,
+                                                )
                                             }
                                         >
                                             <IconTrash className='size-3.5' />
+                                            <span className='sr-only'>
+                                                Delete
+                                            </span>
                                         </Button>
                                     </div>
                                 </TableCell>
@@ -199,6 +193,16 @@ export default function SenderGroupsPage() {
                     </TableBody>
                 </Table>
             </div>
+            {groups.length < total && (
+                <Button
+                    variant='outline'
+                    size='sm'
+                    className='mt-4'
+                    onClick={() => setLimit((n) => n + 100)}
+                >
+                    Show more
+                </Button>
+            )}
         </div>
     );
 }

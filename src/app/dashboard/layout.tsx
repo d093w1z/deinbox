@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { AppSidebar } from '@/components/app-sidebar';
 import {
     Breadcrumb,
@@ -14,6 +15,8 @@ import { Separator } from '@radix-ui/react-separator';
 import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';
 import { Suspense } from 'react';
+
+export const metadata: Metadata = { title: 'Dashboard' };
 
 export default async function DashboardLayout({
     children,
@@ -41,7 +44,11 @@ export default async function DashboardLayout({
                         <Breadcrumb>
                             <BreadcrumbList>
                                 <BreadcrumbItem>
-                                    <BreadcrumbPage>Dashboard</BreadcrumbPage>
+                                    <h1>
+                                        <BreadcrumbPage>
+                                            Dashboard
+                                        </BreadcrumbPage>
+                                    </h1>
                                 </BreadcrumbItem>
                             </BreadcrumbList>
                         </Breadcrumb>

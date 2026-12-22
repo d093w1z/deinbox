@@ -45,7 +45,7 @@ export default function Error({ error, reset }: ErrorProps) {
     const userAction = parsedError.userAction;
     let action;
     if (typeof userAction?.action === 'function') {
-        action = userAction?.action as () => void;
+        action = userAction?.action;
     } else if (typeof userAction?.action === 'string') {
         action = () =>
             (window.location.href = parsedError.userAction?.action as string);

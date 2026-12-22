@@ -1,10 +1,8 @@
+import { getUserId } from '@/lib/user-id';
 import { db } from '@/lib/db';
 import { getServerSession } from 'next-auth';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-
-const UserIdSchema = z.object({ id: z.string().uuid() });
 
 interface CacheRow {
     cache_data: unknown;
@@ -24,32 +22,30 @@ interface JobRow {
 // Reads the last generated suggestions result (from analysis_cache) plus
 // the status of the most recent background job that produced it, rather
 // than recomputing suggestions live on every page visit.
-export async function GET(_req: NextRequest) {
+export async function GET(req: NextRequest) {
     const session = await getServerSession();
     if (!session?.user?.email) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     try {
-        const userResult = await db.query(
-            'SELECT id FROM users WHERE email = $1',
-            [session.user.email],
-        );
-        const users = UserIdSchema.array().parse(userResult.rows);
-
-        if (!users[0]) {
+        const userId = await getUserId(session.user.email);
+        if (!userId) {
             return NextResponse.json(
                 { error: 'User not found' },
                 { status: 404 },
             );
         }
-        const userId = users[0].id;
+
+        // Polling for progress shouldn't download the whole result again.
+        const statusOnly = req.nextUrl.searchParams.has('status');
 
         const [cacheResult, jobResult] = await Promise.all([
             db.query<CacheRow>(
                 `SELECT cache_data, created_at FROM analysis_cache
-                 WHERE user_id = $1 AND cache_key = 'suggestions'`,
-                [userId],
+                 WHERE user_id = $1 AND cache_key = 'suggestions'
+                   AND NOT $2`,
+                [userId, statusOnly],
             ),
             db.query<JobRow>(
                 `SELECT id, status, progress, total_items, processed_items, error_message, created_at

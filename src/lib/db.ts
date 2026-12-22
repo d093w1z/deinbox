@@ -8,6 +8,9 @@ if (!process.env.DATABASE_URL) {
 /**
  * Create a global connection pool to prevent creating
  * multiple connections during Next.js hot reload.
+ *
+ * TLS comes from DATABASE_URL: add ?sslmode=require for a remote server
+ * (pg verifies the certificate), leave it out for the bundled one.
  */
 const globalForPg = global as unknown as {
     pgPool?: Pool;
@@ -17,10 +20,6 @@ const pg =
     globalForPg.pgPool ||
     new Pool({
         connectionString: process.env.DATABASE_URL,
-        ssl:
-            process.env.NODE_ENV === 'production'
-                ? { rejectUnauthorized: false }
-                : false,
     });
 
 // Reuse the pool on reload in dev

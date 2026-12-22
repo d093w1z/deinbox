@@ -23,6 +23,12 @@ export interface CleanupSuggestion {
     sender?: string;
 }
 
+// Raw score at which we're fully confident in a category: roughly a sender
+// match, a subject match and a couple of keywords.
+const FULL_CONFIDENCE_SCORE = 5;
+
+const REPLY_OR_FORWARD = /^\s*(re|fwd?)\s*:/i;
+
 class AICategorizerService {
     // Keywords and patterns for different categories
     private readonly patterns = {
@@ -95,7 +101,7 @@ class AICategorizerService {
                 'guarantee',
             ],
             senderPatterns: ['suspicious patterns'],
-            subjectPatterns: ['re:', 'fw:', 'urgent', 'congratulations'],
+            subjectPatterns: ['urgent', 'congratulations'],
         },
         important: {
             keywords: [
@@ -112,6 +118,16 @@ class AICategorizerService {
     };
 
     categorizeEmail(email: Email): EmailCategory {
+        // Someone wrote this as part of a conversation, so keywords like
+        // "free" or "urgent" say nothing about it being junk.
+        if (REPLY_OR_FORWARD.test(email.subject)) {
+            return {
+                category: 'personal',
+                confidence: 1,
+                reasons: ['Part of a conversation'],
+            };
+        }
+
         const scores = this.calculateCategoryScores(email);
         const topCategory = Object.entries(scores).reduce((a, b) =>
             scores[a[0]] > scores[b[0]] ? a : b,
@@ -119,7 +135,7 @@ class AICategorizerService {
 
         return {
             category: topCategory[0] as EmailCategory['category'],
-            confidence: topCategory[1],
+            confidence: Math.min(topCategory[1] / FULL_CONFIDENCE_SCORE, 1),
             reasons: this.getReasons(email, topCategory[0]),
         };
     }
@@ -157,14 +173,6 @@ class AICategorizerService {
             scores[category] = score;
         });
 
-        // Normalize scores to 0-1 range
-        const maxScore = Math.max(...Object.values(scores));
-        if (maxScore > 0) {
-            Object.keys(scores).forEach((key) => {
-                scores[key] = scores[key] / maxScore;
-            });
-        }
-
         return scores;
     }
 
@@ -191,6 +199,15 @@ class AICategorizerService {
         return reasons;
     }
 
+    // These can be deleted in bulk, so a stray "free" or "offer" isn't
+    // enough unless Gmail also filed the email under Promotions.
+    private isPromotional(email: Email, category: EmailCategory): boolean {
+        return (
+            category.category === 'promotional' &&
+            (email.category === 'promotions' || category.confidence > 0.5)
+        );
+    }
+
     generateCleanupSuggestions(emails: Email[]): CleanupSuggestion[] {
         const suggestions: CleanupSuggestion[] = [];
         const categorizedEmails = emails.map((email) => ({
@@ -204,7 +221,7 @@ class AICategorizerService {
                 const sixMonthsAgo = new Date();
                 sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
                 return (
-                    category.category === 'promotional' &&
+                    this.isPromotional(email, category) &&
                     email.date < sixMonthsAgo
                 );
             },
@@ -506,7 +523,7 @@ class AICategorizerService {
                 name: 'Promotional Emails',
                 description: 'All promotional and marketing emails',
                 predicate: (email) =>
-                    this.categorizeEmail(email).category === 'promotional',
+                    this.isPromotional(email, this.categorizeEmail(email)),
                 estimatedImpact:
                     'Medium - Removes marketing emails, may include wanted offers',
             },

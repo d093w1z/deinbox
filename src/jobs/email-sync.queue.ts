@@ -14,15 +14,15 @@ export interface EmailSyncJob {
 
 // Create queue
 export const emailSyncQueue = new Bull<EmailSyncJob>(
-    'email-sync',
+    // Not 'email-sync': bull 4 stores its keys differently from the 1.x we
+    // used before, so it can't share a name with the old queue.
+    'gmail-sync',
     process.env.REDIS_BULLMQ_URL,
     {
         defaultJobOptions: {
-            attempts: 3,
-            backoff: {
-                type: 'exponential',
-                delay: 2000,
-            },
+            // A failed sync has to be restarted from the UI. Retrying here
+            // would re-run the whole thing.
+            attempts: 1,
             removeOnComplete: 100, // Keep last 100 completed jobs
             removeOnFail: 200, // Keep last 200 failed jobs
         },
@@ -47,7 +47,8 @@ export async function enqueueSyncJob(
         { userId, syncType, syncJobId },
         {
             priority,
-            jobId: `${userId}-${syncType}-${Date.now()}`, // Prevent duplicate jobs
+            // Same id as the sync_jobs row, so one can be found from the other.
+            jobId: syncJobId,
         },
     );
 }

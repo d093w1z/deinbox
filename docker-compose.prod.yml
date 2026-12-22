@@ -1,0 +1,78 @@
+# Production: docker compose -f docker-compose.prod.yml up -d --build
+name: deinbox-prod
+
+x-app: &app
+  image: deinbox:latest
+  env_file: ${ENV_FILE:-.env}
+  environment:
+    REDIS_URL: redis://redis:6379
+    REDIS_BULLMQ_URL: redis://redis-bullmq:6379
+  restart: unless-stopped
+
+services:
+  migrate:
+    <<: *app
+    build: .
+    command: ["node", "--import", "tsx", "src/db/migrate.ts"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    <<: *app
+    ports:
+      # Set APP_BIND=0.0.0.0 if the reverse proxy or tunnel is on another host.
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:3000"
+    depends_on: &ready
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      redis-bullmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  worker:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/workers/email-sync.worker.ts"]
+    depends_on: *ready
+
+  postgres:
+    image: postgres:16
+    env_file: ${ENV_FILE:-.env}
+    restart: unless-stopped
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 512mb --maxmemory-policy allkeys-lru
+    restart: unless-stopped
+    healthcheck: &ping
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  redis-bullmq:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes --maxmemory-policy noeviction
+    restart: unless-stopped
+    volumes:
+      - queue_data:/data
+    healthcheck: *ping
+
+volumes:
+  postgres_data:
+  queue_data:
