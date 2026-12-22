@@ -10,9 +10,11 @@ import type { ReactNode } from 'react';
 
 export async function PageShell({
     title,
+    description,
     children,
 }: {
     title: string;
+    description?: string;
     children: ReactNode;
 }) {
     const cookieStore = await cookies();
@@ -30,6 +32,11 @@ export async function PageShell({
                             className='mr-2 h-4'
                         />
                         <h1 className='text-sm font-medium'>{title}</h1>
+                        {description && (
+                            <p className='text-muted-foreground hidden truncate text-sm md:block'>
+                                {description}
+                            </p>
+                        )}
                     </div>
                 </header>
                 <div className='@container/main flex flex-1 flex-col gap-2'>

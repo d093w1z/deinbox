@@ -5,5 +5,12 @@ import type { ReactNode } from 'react';
 export const metadata: Metadata = { title: 'Unsubscribe' };
 
 export default function Layout({ children }: { children: ReactNode }) {
-    return <PageShell title='Unsubscribe'>{children}</PageShell>;
+    return (
+        <PageShell
+            title='Unsubscribe'
+            description='Leave mailing lists found in your recent promotional mail.'
+        >
+            {children}
+        </PageShell>
+    );
 }

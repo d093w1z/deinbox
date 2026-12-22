@@ -14,6 +14,8 @@ export interface ParsedSearchQuery {
     newerThanDays?: number;
     category?: string;
     label?: string;
+    largerBytes?: number;
+    smallerBytes?: number;
 }
 
 function parseDate(value: string): string | undefined {
@@ -31,6 +33,14 @@ function parseRelativeDays(value: string): number | undefined {
     if (unit === 'd') return amount;
     if (unit === 'm') return amount * 30;
     return amount * 365; // 'y'
+}
+
+// '5m' is five megabytes, as in Gmail; a bare number is bytes.
+function parseSize(value: string): number | undefined {
+    const match = /^(\d+)([kmg]?)$/i.exec(value);
+    if (!match) return undefined;
+    const power = { '': 0, k: 1, m: 2, g: 3 }[match[2].toLowerCase()] ?? 0;
+    return Number(match[1]) * 1024 ** power;
 }
 
 export function parseSearchQuery(raw: string): ParsedSearchQuery {
@@ -89,6 +99,14 @@ export function parseSearchQuery(raw: string): ParsedSearchQuery {
                 const days = parseRelativeDays(value);
                 if (days) result.newerThanDays = days;
                 else recognized = false;
+                break;
+            }
+            case 'larger':
+            case 'smaller': {
+                const bytes = parseSize(value);
+                if (bytes === undefined) recognized = false;
+                else if (key === 'larger') result.largerBytes = bytes;
+                else result.smallerBytes = bytes;
                 break;
             }
             case 'category':

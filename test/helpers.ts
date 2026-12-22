@@ -56,13 +56,19 @@ export async function insertMessage(
         labels = ['INBOX'],
         category = 'primary',
         sender = 'sender@example.com',
-    }: { labels?: string[]; category?: string; sender?: string } = {},
+        size = 10,
+    }: {
+        labels?: string[];
+        category?: string;
+        sender?: string;
+        size?: number;
+    } = {},
 ) {
     await db.query(
         `INSERT INTO email_messages (user_id, gmail_message_id, gmail_thread_id,
              subject, sender_email, date, size_bytes, labels, category, is_unread)
-         VALUES ($1, $2::text, $2::text, $2::text, $3, '2024-01-01', 10, $4, $5, $6)`,
-        [userId, id, sender, labels, category, labels.includes('UNREAD')],
+         VALUES ($1, $2::text, $2::text, $2::text, $3, '2024-01-01', $7, $4, $5, $6)`,
+        [userId, id, sender, labels, category, labels.includes('UNREAD'), size],
     );
 }
 

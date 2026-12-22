@@ -13,7 +13,13 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { NoSyncedData } from '@/components/no-synced-data';
-import { IconArchive, IconLoader, IconTrash } from '@tabler/icons-react';
+import {
+    IconArchive,
+    IconLoader,
+    IconShieldCheck,
+    IconTrash,
+} from '@tabler/icons-react';
+import { toast } from 'sonner';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -26,6 +32,8 @@ interface SenderGroup {
     unread_count: number;
     total_size_bytes: number;
     last_email_date: string;
+    categories: Record<string, number> | null;
+    excluded: boolean;
 }
 
 export default function SenderGroupsPage() {
@@ -75,6 +83,34 @@ export default function SenderGroupsPage() {
         setBusy(null);
     };
 
+    // Excluded senders are skipped by suggestions, and their archive and
+    // delete buttons stay off until they are included again.
+    const toggleExcluded = async (group: SenderGroup) => {
+        setBusy(group.sender_email);
+        const res = await fetch('/api/exclusions', {
+            method: group.excluded ? 'DELETE' : 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sender: group.sender_email }),
+        }).catch(() => null);
+        if (res?.ok) {
+            setGroups((prev) =>
+                prev.map((g) =>
+                    g.sender_email === group.sender_email
+                        ? { ...g, excluded: !g.excluded }
+                        : g,
+                ),
+            );
+            toast.success(
+                group.excluded
+                    ? `${group.sender_email} can be suggested for cleanup again`
+                    : `${group.sender_email} is excluded from cleanup suggestions`,
+            );
+        } else {
+            toast.error('Could not change the exclusion');
+        }
+        setBusy(null);
+    };
+
     if (loading) {
         return (
             <div className='text-muted-foreground flex items-center justify-center gap-2 py-20 text-sm'>
@@ -106,6 +142,9 @@ export default function SenderGroupsPage() {
                             <TableHead>Sender</TableHead>
                             <TableHead className='text-right'>Emails</TableHead>
                             <TableHead className='text-right'>Unread</TableHead>
+                            <TableHead className='hidden md:table-cell'>
+                                Categories
+                            </TableHead>
                             <TableHead className='text-right'>Size</TableHead>
                             <TableHead className='text-right'>Last</TableHead>
                             <TableHead className='text-right'>
@@ -127,6 +166,14 @@ export default function SenderGroupsPage() {
                                     <div className='text-muted-foreground truncate text-xs'>
                                         {group.sender_email}
                                     </div>
+                                    {group.excluded && (
+                                        <Badge
+                                            variant='outline'
+                                            className='mt-1'
+                                        >
+                                            Excluded from cleanup
+                                        </Badge>
+                                    )}
                                 </TableCell>
                                 <TableCell className='text-right'>
                                     <Badge variant='secondary'>
@@ -140,6 +187,12 @@ export default function SenderGroupsPage() {
                                         </Badge>
                                     )}
                                 </TableCell>
+                                <TableCell className='text-muted-foreground hidden text-sm md:table-cell'>
+                                    {Object.entries(group.categories ?? {})
+                                        .sort((a, b) => b[1] - a[1])
+                                        .map(([c, n]) => `${n} ${c}`)
+                                        .join(' · ')}
+                                </TableCell>
                                 <TableCell className='text-muted-foreground text-right text-sm'>
                                     {formatBytes(group.total_size_bytes)}
                                 </TableCell>
@@ -151,10 +204,38 @@ export default function SenderGroupsPage() {
                                 <TableCell className='text-right'>
                                     <div className='flex justify-end gap-1'>
                                         <Button
+                                            variant={
+                                                group.excluded
+                                                    ? 'secondary'
+                                                    : 'outline'
+                                            }
+                                            size='sm'
+                                            aria-pressed={group.excluded}
+                                            title={
+                                                group.excluded
+                                                    ? 'Include in cleanup again'
+                                                    : 'Exclude from cleanup'
+                                            }
+                                            disabled={
+                                                busy === group.sender_email
+                                            }
+                                            onClick={() =>
+                                                void toggleExcluded(group)
+                                            }
+                                        >
+                                            <IconShieldCheck className='size-3.5' />
+                                            <span className='sr-only'>
+                                                {group.excluded
+                                                    ? 'Include in cleanup'
+                                                    : 'Exclude from cleanup'}
+                                            </span>
+                                        </Button>
+                                        <Button
                                             variant='outline'
                                             size='sm'
                                             disabled={
-                                                busy === group.sender_email
+                                                busy === group.sender_email ||
+                                                group.excluded
                                             }
                                             onClick={() =>
                                                 void handleAction(
@@ -172,7 +253,8 @@ export default function SenderGroupsPage() {
                                             variant='destructive'
                                             size='sm'
                                             disabled={
-                                                busy === group.sender_email
+                                                busy === group.sender_email ||
+                                                group.excluded
                                             }
                                             onClick={() =>
                                                 void handleAction(

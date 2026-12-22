@@ -1,6 +1,7 @@
 'use client';
 
-import { runBulkAction } from '@/lib/bulk-action-client';
+import { runBulkAction, type BulkTarget } from '@/lib/bulk-action-client';
+import type { BulkFilter } from '@/lib/bulk-action-schema';
 import * as React from 'react';
 import {
     IconArrowsSort,
@@ -18,6 +19,9 @@ import {
     IconSortDescending,
     IconTrash,
     IconArchive,
+    IconMail,
+    IconMailOpened,
+    IconX,
 } from '@tabler/icons-react';
 import type {
     Column,
@@ -26,6 +30,7 @@ import type {
     OnChangeFn,
     PaginationState,
     Row,
+    Table as ReactTable,
     SortingState,
     VisibilityState,
 } from '@tanstack/react-table';
@@ -116,6 +121,8 @@ function SortableHeader({
 function buildColumns(
     onDelete: (id: string) => void,
     onArchive: (id: string) => void,
+    onSelectClick: (shift: boolean) => void,
+    onSelect: (table: ReactTable<Email>, id: string, value: boolean) => void,
 ): ColumnDef<Email>[] {
     return [
         {
@@ -135,11 +142,14 @@ function buildColumns(
                     />
                 </div>
             ),
-            cell: ({ row }) => (
+            cell: ({ row, table }) => (
                 <div className='flex items-center justify-center'>
                     <Checkbox
                         checked={row.getIsSelected()}
-                        onCheckedChange={(value) => row.toggleSelected(!!value)}
+                        onClick={(e) => onSelectClick(e.shiftKey)}
+                        onCheckedChange={(value) =>
+                            onSelect(table, row.id, !!value)
+                        }
                         aria-label='Select row'
                     />
                 </div>
@@ -161,8 +171,20 @@ function buildColumns(
                 <SortableHeader column={column}>Subject</SortableHeader>
             ),
             cell: ({ row }) => (
-                <div className='max-w-64 truncate'>
-                    {row.original.subject || '(No subject)'}
+                <div className='max-w-md min-w-48 truncate'>
+                    <span
+                        className={
+                            row.original.isUnread ? 'font-semibold' : undefined
+                        }
+                    >
+                        {row.original.subject || '(No subject)'}
+                    </span>
+                    {row.original.snippet && (
+                        <span className='text-muted-foreground'>
+                            {' · '}
+                            {row.original.snippet}
+                        </span>
+                    )}
                 </div>
             ),
         },
@@ -267,9 +289,14 @@ function buildColumns(
     ];
 }
 
-function EmailRow({ row }: { row: Row<Email> }) {
+function EmailRow({ row, isCursor }: { row: Row<Email>; isCursor: boolean }) {
     return (
-        <TableRow data-state={row.getIsSelected() && 'selected'}>
+        <TableRow
+            data-state={row.getIsSelected() && 'selected'}
+            data-row-id={row.id}
+            data-cursor={isCursor}
+            className='data-[cursor=true]:shadow-[inset_3px_0_0_0_var(--primary)]'
+        >
             {row.getVisibleCells().map((cell) => (
                 <TableCell key={cell.id}>
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -297,6 +324,9 @@ export function EmailTable({
     manualSorting = false,
     sorting: controlledSorting,
     onSortingChange: onSortingChangeProp,
+    filter,
+    matchingCount,
+    onMutated,
 }: {
     data: Email[] | undefined;
     // Callers that already filter by category themselves (server-side,
@@ -319,6 +349,15 @@ export function EmailTable({
     manualSorting?: boolean;
     sorting?: SortingState;
     onSortingChange?: OnChangeFn<SortingState>;
+    // The server-side filter behind `data`, and how many messages match it
+    // across all pages. Together they allow "select all N matching". The
+    // server resolves the filter itself, so it acts on the same set the
+    // list shows rather than on whatever this page happens to hold.
+    filter?: BulkFilter;
+    matchingCount?: number;
+    // Called after a change made through the filter, because rows on other
+    // pages changed too.
+    onMutated?: () => void;
 }) {
     const [data, setData] = React.useState<Email[]>(() => initialData ?? []);
     const [activeTab, setActiveTab] = React.useState('all');
@@ -347,28 +386,83 @@ export function EmailTable({
         return data.filter((e) => e.category === category);
     }, [data, activeTab]);
 
+    const [allMatching, setAllMatching] = React.useState(false);
+    const [cursor, setCursor] = React.useState<string | null>(null);
+    const shiftRef = React.useRef(false);
+    const lastClickedRef = React.useRef<string | null>(null);
+
     const handleAction = React.useCallback(
-        async (action: 'delete' | 'archive', ids: string[]) => {
-            if (isBusy || !ids.length) return;
+        async (
+            action: 'delete' | 'archive' | 'markRead' | 'markUnread',
+            target: BulkTarget,
+        ) => {
+            if (isBusy || (Array.isArray(target) && !target.length)) return;
             setIsBusy(true);
             let removed: Email[] = [];
-            await runBulkAction(action, ids, {
+            await runBulkAction(action, target, {
                 onDone: (done) => {
-                    setData((prev) => {
-                        removed = prev.filter((e) => done.includes(e.id));
-                        return prev.filter((e) => !done.includes(e.id));
-                    });
+                    if (action === 'markRead' || action === 'markUnread') {
+                        setData((prev) =>
+                            prev.map((e) =>
+                                done.includes(e.id)
+                                    ? {
+                                          ...e,
+                                          isUnread: action === 'markUnread',
+                                      }
+                                    : e,
+                            ),
+                        );
+                    } else {
+                        setData((prev) => {
+                            removed = prev.filter((e) => done.includes(e.id));
+                            return prev.filter((e) => !done.includes(e.id));
+                        });
+                    }
                     setRowSelection({});
+                    setAllMatching(false);
+                    if (!Array.isArray(target)) onMutated?.();
                 },
-                onUndone: () =>
+                onUndone: () => {
                     setData((prev) => [
                         ...removed,
                         ...prev.filter((e) => !removed.includes(e)),
-                    ]),
+                    ]);
+                    if (!Array.isArray(target)) onMutated?.();
+                },
             });
             setIsBusy(false);
         },
-        [isBusy],
+        [isBusy, onMutated],
+    );
+
+    const onSelectClick = React.useCallback((shift: boolean) => {
+        shiftRef.current = shift;
+    }, []);
+
+    // Shift-click selects (or clears) everything between the last row
+    // clicked and this one, as in Gmail.
+    const onSelect = React.useCallback(
+        (t: ReactTable<Email>, id: string, value: boolean) => {
+            const rows = t.getRowModel().rows;
+            const from = rows.findIndex((r) => r.id === lastClickedRef.current);
+            const to = rows.findIndex((r) => r.id === id);
+            const span =
+                shiftRef.current && from >= 0 && to >= 0
+                    ? rows.slice(Math.min(from, to), Math.max(from, to) + 1)
+                    : rows.filter((r) => r.id === id);
+            setRowSelection((prev) => {
+                const next: Record<string, boolean> = { ...prev };
+                for (const r of span) {
+                    if (value) next[r.id] = true;
+                    else delete next[r.id];
+                }
+                return next;
+            });
+            setAllMatching(false);
+            lastClickedRef.current = id;
+            shiftRef.current = false;
+        },
+        [],
     );
 
     const columns = React.useMemo(
@@ -376,8 +470,10 @@ export function EmailTable({
             buildColumns(
                 (id) => void handleAction('delete', [id]),
                 (id) => void handleAction('archive', [id]),
+                onSelectClick,
+                onSelect,
             ),
-        [handleAction],
+        [handleAction, onSelectClick, onSelect],
     );
 
     const table = useReactTable({
@@ -417,6 +513,75 @@ export function EmailTable({
     const selectedIds = table
         .getSelectedRowModel()
         .rows.map((r) => r.original.id);
+    const pageRows = table.getRowModel().rows;
+    const canSelectAllMatching =
+        !!filter &&
+        !!matchingCount &&
+        matchingCount > pageRows.length &&
+        table.getIsAllPageRowsSelected();
+    // What an action applies to: every match of the filter, or the ticked rows.
+    const target: BulkTarget =
+        allMatching && filter && matchingCount
+            ? { filter, count: matchingCount }
+            : selectedIds;
+    const selectedCount = Array.isArray(target) ? target.length : target.count;
+
+    React.useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            const el = e.target as HTMLElement | null;
+            if (
+                e.metaKey ||
+                e.altKey ||
+                el?.closest(
+                    'input,textarea,select,[contenteditable],[role=dialog],[role=menu],[role=listbox]',
+                )
+            ) {
+                return;
+            }
+            const index = pageRows.findIndex((r) => r.id === cursor);
+            const current = index >= 0 ? pageRows[index] : undefined;
+            const key = e.key.toLowerCase();
+
+            if (e.ctrlKey) {
+                if (key === 'a' && pageRows.length) {
+                    e.preventDefault();
+                    table.toggleAllPageRowsSelected(true);
+                }
+                return;
+            }
+            if (key === '/') {
+                const search = document.getElementById('email-search');
+                if (search) {
+                    e.preventDefault();
+                    search.focus();
+                }
+            } else if (key === 'j' || key === 'k') {
+                if (!pageRows.length) return;
+                const next =
+                    key === 'j'
+                        ? Math.min(index + 1, pageRows.length - 1)
+                        : Math.max(index - 1, 0);
+                setCursor(pageRows[next].id);
+                document
+                    .querySelector(`[data-row-id="${pageRows[next].id}"]`)
+                    ?.scrollIntoView({ block: 'nearest' });
+            } else if (key === 'x' && current) {
+                current.toggleSelected();
+                setAllMatching(false);
+            } else if (key === 'e') {
+                if (selectedIds.length) void handleAction('archive', target);
+                else if (current) void handleAction('archive', [current.id]);
+            } else if (key === 'delete' || key === '#') {
+                // Only ever what is ticked, never just the highlighted row.
+                if (selectedCount) void handleAction('delete', target);
+            } else if (key === 'escape') {
+                setRowSelection({});
+                setAllMatching(false);
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    });
 
     return (
         <Tabs
@@ -466,29 +631,73 @@ export function EmailTable({
                     </>
                 )}
                 <div className='ml-auto flex items-center gap-2'>
-                    {selectedIds.length > 0 && (
+                    {selectedCount > 0 && (
                         <>
+                            <span className='text-muted-foreground mr-1 text-sm tabular-nums'>
+                                {selectedCount.toLocaleString('en-US')} selected
+                            </span>
                             <Button
                                 variant='outline'
                                 size='sm'
                                 disabled={isBusy}
+                                title='Mark as read'
+                                aria-label='Mark as read'
                                 onClick={() =>
-                                    void handleAction('archive', selectedIds)
+                                    void handleAction('markRead', target)
+                                }
+                            >
+                                <IconMailOpened className='size-4' />
+                                <span className='hidden xl:inline'>Read</span>
+                            </Button>
+                            <Button
+                                variant='outline'
+                                size='sm'
+                                disabled={isBusy}
+                                title='Mark as unread'
+                                aria-label='Mark as unread'
+                                onClick={() =>
+                                    void handleAction('markUnread', target)
+                                }
+                            >
+                                <IconMail className='size-4' />
+                                <span className='hidden xl:inline'>Unread</span>
+                            </Button>
+                            <Button
+                                variant='outline'
+                                size='sm'
+                                disabled={isBusy}
+                                title='Archive (E)'
+                                onClick={() =>
+                                    void handleAction('archive', target)
                                 }
                             >
                                 <IconArchive className='mr-1 size-4' />
-                                Archive ({selectedIds.length})
+                                Archive
                             </Button>
                             <Button
                                 variant='destructive'
                                 size='sm'
                                 disabled={isBusy}
+                                title='Move to Trash (Delete)'
                                 onClick={() =>
-                                    void handleAction('delete', selectedIds)
+                                    void handleAction('delete', target)
                                 }
                             >
                                 <IconTrash className='mr-1 size-4' />
-                                Delete ({selectedIds.length})
+                                Delete
+                            </Button>
+                            <Button
+                                variant='ghost'
+                                size='icon'
+                                className='size-8'
+                                title='Clear selection (Esc)'
+                                onClick={() => {
+                                    setRowSelection({});
+                                    setAllMatching(false);
+                                }}
+                            >
+                                <IconX className='size-4' />
+                                <span className='sr-only'>Clear selection</span>
                             </Button>
                         </>
                     )}
@@ -531,6 +740,42 @@ export function EmailTable({
                 value={activeTab}
                 className='relative flex flex-col gap-4 overflow-auto px-4 lg:px-6'
             >
+                {(canSelectAllMatching || allMatching) && (
+                    <div className='bg-muted flex flex-wrap items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm'>
+                        {allMatching ? (
+                            <>
+                                All {matchingCount?.toLocaleString('en-US')}{' '}
+                                emails matching these filters are selected.
+                                <Button
+                                    variant='link'
+                                    size='sm'
+                                    className='h-auto p-0'
+                                    onClick={() => {
+                                        setAllMatching(false);
+                                        setRowSelection({});
+                                    }}
+                                >
+                                    Clear selection
+                                </Button>
+                            </>
+                        ) : (
+                            <>
+                                All {pageRows.length} emails on this page are
+                                selected.
+                                <Button
+                                    variant='link'
+                                    size='sm'
+                                    className='h-auto p-0'
+                                    onClick={() => setAllMatching(true)}
+                                >
+                                    Select all{' '}
+                                    {matchingCount?.toLocaleString('en-US')}{' '}
+                                    matching these filters
+                                </Button>
+                            </>
+                        )}
+                    </div>
+                )}
                 <div className='overflow-hidden rounded-lg border'>
                     <Table>
                         <TableHeader className='bg-muted sticky top-0 z-10'>
@@ -558,7 +803,11 @@ export function EmailTable({
                                 table
                                     .getRowModel()
                                     .rows.map((row) => (
-                                        <EmailRow key={row.id} row={row} />
+                                        <EmailRow
+                                            key={row.id}
+                                            row={row}
+                                            isCursor={row.id === cursor}
+                                        />
                                     ))
                             ) : (
                                 <TableRow>
@@ -573,6 +822,11 @@ export function EmailTable({
                         </TableBody>
                     </Table>
                 </div>
+                <p className='text-muted-foreground hidden text-xs lg:block'>
+                    Shortcuts: <kbd>/</kbd> search · <kbd>J</kbd>/<kbd>K</kbd>{' '}
+                    move · <kbd>X</kbd> select · <kbd>E</kbd> archive ·{' '}
+                    <kbd>Delete</kbd> trash selected · <kbd>Esc</kbd> clear
+                </p>
                 <div className='flex items-center justify-between px-4'>
                     <div className='text-muted-foreground hidden flex-1 text-sm lg:flex'>
                         {table.getFilteredSelectedRowModel().rows.length} of{' '}
