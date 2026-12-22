@@ -8,6 +8,7 @@ import {
     LayoutDashboardIcon,
     Layers,
     Mail,
+    ListFilter,
     Settings2,
     Sparkles,
     Users,
@@ -47,6 +48,7 @@ const navGroups: NavGroup[] = [
             { title: 'Senders', url: '/sender-groups', icon: Users },
             { title: 'Categories', url: '/category-groups', icon: Layers },
             { title: 'Unsubscribe', url: '/unsubscribe', icon: Mail },
+            { title: 'Rules', url: '/rules', icon: ListFilter },
         ],
     },
     {

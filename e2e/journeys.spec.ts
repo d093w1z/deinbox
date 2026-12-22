@@ -154,6 +154,47 @@ test.describe('signed in', () => {
         expect(messages.news0.labels).toContain('UNREAD');
     });
 
+    test('creates a rule, previews it and runs it with undo', async ({
+        page,
+        request,
+    }) => {
+        const inInbox = async () => {
+            const res = await request.get(`${GMAIL_URL}/__messages`);
+            const messages = (await res.json()) as Record<
+                string,
+                { labels: string[] }
+            >;
+            return messages.news0.labels.includes('INBOX');
+        };
+
+        await page.goto('/rules');
+        await page.getByLabel('Name').fill('Newsletters');
+        await page
+            .getByLabel('From sender (exact address)')
+            .fill('news@example.com');
+        await page.getByRole('button', { name: 'Preview matches' }).click();
+        await expect(
+            page.getByText('3 emails would be archived now.'),
+        ).toBeVisible();
+        await page.getByRole('button', { name: 'Save rule' }).click();
+        await expect(page.getByText('Rule saved')).toBeVisible();
+
+        await page.getByRole('button', { name: 'Run now Newsletters' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Archive 3 emails?' });
+        await dialog.getByRole('button', { name: 'Archive 3 emails' }).click();
+        await expect(page.getByText('Archived 3 emails')).toBeVisible();
+        expect(await inInbox()).toBe(false);
+
+        await page.getByRole('button', { name: 'Undo' }).click();
+        await expect(page.getByText('Restored')).toBeVisible();
+        expect(await inInbox()).toBe(true);
+
+        await page
+            .getByRole('button', { name: 'Delete rule Newsletters' })
+            .click();
+        await expect(page.getByText('No rules yet.')).toBeVisible();
+    });
+
     test('stops a running sync', async ({ page, request }) => {
         // Forces a slow full sync, so there is something to stop.
         await request.post(`${GMAIL_URL}/__control`, {
