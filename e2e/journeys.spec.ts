@@ -76,6 +76,23 @@ test.describe('signed in', () => {
         expect(await labels()).toEqual(['INBOX']);
     });
 
+    test('filters show as chips that can be removed', async ({ page }) => {
+        await page.goto('/emails');
+        await page.getByRole('button', { name: 'Over 5 MB' }).click();
+        await expect(
+            page.getByRole('button', { name: 'Remove filter larger:5m' }),
+        ).toBeVisible();
+        await expect(
+            page.getByText('No emails match these filters.'),
+        ).toBeVisible();
+
+        await page.getByRole('button', { name: 'Clear all' }).click();
+        await expect(page.getByText('303 emails')).toBeVisible();
+        await expect(
+            page.getByRole('button', { name: 'Clear all' }),
+        ).toBeHidden();
+    });
+
     test('selects with the keyboard and marks every match unread', async ({
         page,
         request,

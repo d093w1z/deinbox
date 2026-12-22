@@ -17,6 +17,12 @@ import {
     TooltipContent,
     TooltipTrigger,
 } from '@/components/ui/tooltip';
+import {
+    operatorTokens,
+    removeToken,
+    toggleToken,
+    hasToken,
+} from '@/lib/search-tokens';
 import type { BulkFilter } from '@/lib/bulk-action-schema';
 import { EmailSchema } from '@/types/EmailSchema';
 import type { PaginationState, SortingState } from '@tanstack/react-table';
@@ -113,6 +119,65 @@ export default function EmailsPage() {
         () => FOLDERS.find((f) => f.value === folder)?.gmailLabel ?? null,
         [folder],
     );
+
+    const setQuery = (next: string) => {
+        setSearchInput(next);
+        setQ(next);
+    };
+
+    // Everything narrowing the list, as removable chips. Operators typed in
+    // the search box show up here too, so there is one place to see them.
+    const chips: { key: string; label: string; clear: () => void }[] = [
+        ...(folder !== 'all'
+            ? [
+                  {
+                      key: 'folder',
+                      label: `Folder: ${FOLDERS.find((f) => f.value === folder)?.label ?? folder}`,
+                      clear: () => setFolder('all'),
+                  },
+              ]
+            : []),
+        ...(category !== 'all'
+            ? [
+                  {
+                      key: 'category',
+                      label: `Category: ${category}`,
+                      clear: () => setCategory('all'),
+                  },
+              ]
+            : []),
+        ...(sender
+            ? [
+                  {
+                      key: 'sender',
+                      label: `From: ${sender}`,
+                      clear: () => setSender(''),
+                  },
+              ]
+            : []),
+        ...(ids
+            ? [
+                  {
+                      key: 'ids',
+                      label: `Preview of ${ids.split(',').length} suggested email${ids.split(',').length === 1 ? '' : 's'}`,
+                      clear: () => setIds(''),
+                  },
+              ]
+            : []),
+        ...operatorTokens(searchInput).map((token) => ({
+            key: `op:${token}`,
+            label: token,
+            clear: () => setQuery(removeToken(searchInput, token)),
+        })),
+    ];
+
+    const clearAll = () => {
+        setFolder('all');
+        setCategory('all');
+        setSender('');
+        setIds('');
+        setQuery('');
+    };
 
     // The same filter the list was fetched with, for "select all matching".
     // Left out when nothing narrows it: acting on a whole mailbox at once is
@@ -260,6 +325,10 @@ export default function EmailsPage() {
                                 <code>newer_than:7d</code> — d/m/y units
                             </li>
                             <li>
+                                <code>larger:5m</code> /{' '}
+                                <code>smaller:200k</code> — message size
+                            </li>
+                            <li>
                                 <code>category:promotions</code>,{' '}
                                 <code>label:starred</code>
                             </li>
@@ -299,40 +368,63 @@ export default function EmailsPage() {
                     </SelectContent>
                 </Select>
 
+                {(
+                    [
+                        ['is:unread', 'Unread'],
+                        ['has:attachment', 'Has attachment'],
+                        ['larger:5m', 'Over 5 MB'],
+                    ] as const
+                ).map(([token, label]) => (
+                    <Button
+                        key={token}
+                        type='button'
+                        size='sm'
+                        variant={
+                            hasToken(searchInput, token)
+                                ? 'secondary'
+                                : 'outline'
+                        }
+                        aria-pressed={hasToken(searchInput, token)}
+                        onClick={() =>
+                            setQuery(toggleToken(searchInput, token))
+                        }
+                    >
+                        {label}
+                    </Button>
+                ))}
+
                 <Badge variant='secondary' className='ml-auto'>
                     {loading ? '…' : total.toLocaleString('en-US')} emails
                 </Badge>
             </div>
 
-            {(sender || ids) && (
-                <div className='flex flex-wrap gap-2 px-4 lg:px-6'>
-                    {sender && (
-                        <Badge variant='outline' className='gap-1.5 py-1.5'>
-                            From: {sender}
+            {chips.length > 0 && (
+                <div className='flex flex-wrap items-center gap-2 px-4 lg:px-6'>
+                    {chips.map((chip) => (
+                        <Badge
+                            key={chip.key}
+                            variant='outline'
+                            className='gap-1.5 py-1.5'
+                        >
+                            {chip.label}
                             <button
                                 type='button'
-                                onClick={() => setSender('')}
+                                onClick={chip.clear}
                                 className='hover:text-destructive'
-                                aria-label='Clear sender filter'
+                                aria-label={`Remove filter ${chip.label}`}
                             >
                                 <IconX className='size-3.5' />
                             </button>
                         </Badge>
-                    )}
-                    {ids && (
-                        <Badge variant='outline' className='gap-1.5 py-1.5'>
-                            Preview of {ids.split(',').length} suggested email
-                            {ids.split(',').length === 1 ? '' : 's'}
-                            <button
-                                type='button'
-                                onClick={() => setIds('')}
-                                className='hover:text-destructive'
-                                aria-label='Clear preview filter'
-                            >
-                                <IconX className='size-3.5' />
-                            </button>
-                        </Badge>
-                    )}
+                    ))}
+                    <Button
+                        variant='link'
+                        size='sm'
+                        className='h-auto p-0'
+                        onClick={clearAll}
+                    >
+                        Clear all
+                    </Button>
                 </div>
             )}
 
