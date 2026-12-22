@@ -74,6 +74,12 @@ test.describe('signed in', () => {
         await page.getByRole('button', { name: 'Undo' }).click();
         await expect(row).toBeVisible();
         expect(await labels()).toEqual(['INBOX']);
+
+        await page.goto('/activity');
+        await expect(page.getByText('Moved 3 emails to Trash')).toBeVisible();
+        await expect(
+            page.getByText('Restored 3 emails to the inbox'),
+        ).toBeVisible();
     });
 
     test('filters show as chips that can be removed', async ({ page }) => {

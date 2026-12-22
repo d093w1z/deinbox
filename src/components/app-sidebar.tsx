@@ -3,6 +3,7 @@
 import * as React from 'react';
 import {
     FolderSync,
+    History,
     Inbox,
     LayoutDashboardIcon,
     Layers,
@@ -50,7 +51,10 @@ const navGroups: NavGroup[] = [
     },
     {
         label: 'System',
-        items: [{ title: 'Settings', url: '/settings', icon: Settings2 }],
+        items: [
+            { title: 'Activity', url: '/activity', icon: History },
+            { title: 'Settings', url: '/settings', icon: Settings2 },
+        ],
     },
 ];
 
