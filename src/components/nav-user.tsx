@@ -1,6 +1,15 @@
 'use client';
 
-import { ChevronsUpDown, LogOut, User } from 'lucide-react';
+import {
+    Check,
+    ChevronsUpDown,
+    LogOut,
+    Monitor,
+    Moon,
+    Sun,
+    User,
+} from 'lucide-react';
+import { useTheme } from 'next-themes';
 
 import { signOut } from 'next-auth/react';
 import React from 'react';
@@ -31,6 +40,7 @@ export function NavUser({
     };
 }) {
     const { isMobile } = useSidebar();
+    const { theme, setTheme } = useTheme();
 
     return (
         <SidebarMenu>
@@ -80,7 +90,7 @@ export function NavUser({
                                         alt={user.name}
                                     />
                                     <AvatarFallback className='rounded-lg'>
-                                        CN
+                                        <User />
                                     </AvatarFallback>
                                 </Avatar>
                                 <div className='grid flex-1 text-left text-sm leading-tight'>
@@ -93,6 +103,28 @@ export function NavUser({
                                 </div>
                             </div>
                         </DropdownMenuLabel>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuLabel className='text-muted-foreground text-xs font-normal'>
+                            Theme
+                        </DropdownMenuLabel>
+                        {(
+                            [
+                                ['light', 'Light', Sun],
+                                ['dark', 'Dark', Moon],
+                                ['system', 'System', Monitor],
+                            ] as const
+                        ).map(([value, label, Icon]) => (
+                            <DropdownMenuItem
+                                key={value}
+                                onClick={() => setTheme(value)}
+                            >
+                                <Icon />
+                                {label}
+                                {theme === value && (
+                                    <Check className='ml-auto size-4' />
+                                )}
+                            </DropdownMenuItem>
+                        ))}
                         <DropdownMenuSeparator />
                         <DropdownMenuItem onClick={() => void signOut()}>
                             <LogOut />
