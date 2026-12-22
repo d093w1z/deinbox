@@ -429,7 +429,12 @@ export default function EmailsPage() {
             )}
 
             {error && (
-                <p className='text-destructive px-4 text-sm lg:px-6'>{error}</p>
+                <p
+                    role='alert'
+                    className='text-destructive px-4 text-sm lg:px-6'
+                >
+                    {error}
+                </p>
             )}
 
             {loading ? (

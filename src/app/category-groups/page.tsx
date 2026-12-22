@@ -89,7 +89,11 @@ export default function CategoryGroupsPage() {
     }
 
     if (error) {
-        return <p className='text-destructive px-4 text-sm lg:px-6'>{error}</p>;
+        return (
+            <p role='alert' className='text-destructive px-4 text-sm lg:px-6'>
+                {error}
+            </p>
+        );
     }
 
     if (groups.length === 0) {

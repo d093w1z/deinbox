@@ -22,8 +22,18 @@ export async function PageShell({
 
     return (
         <SidebarProvider defaultOpen={defaultOpen}>
+            <a
+                href='#main-content'
+                className='bg-background focus:ring-ring sr-only z-50 rounded-md px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:ring-2'
+            >
+                Skip to content
+            </a>
             <AppSidebar />
-            <SidebarInset>
+            <SidebarInset
+                id='main-content'
+                tabIndex={-1}
+                className='outline-none'
+            >
                 <header className='flex h-16 shrink-0 items-center gap-2 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12'>
                     <div className='flex items-center gap-2 px-4'>
                         <SidebarTrigger className='-ml-1' />

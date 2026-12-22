@@ -274,7 +274,7 @@ export default function SuggestionsPage() {
         return (
             <div className='flex flex-col items-center justify-center gap-3 py-24'>
                 <IconSparkles className='text-muted-foreground size-8 animate-pulse' />
-                <p className='text-muted-foreground text-sm'>
+                <p role='status' className='text-muted-foreground text-sm'>
                     Loading suggestions…
                 </p>
             </div>
@@ -299,7 +299,7 @@ export default function SuggestionsPage() {
                     automatically after every sync.
                 </p>
                 {(error || job?.status === 'failed') && (
-                    <p className='text-destructive text-sm'>
+                    <p role='alert' className='text-destructive text-sm'>
                         {error || job?.error_message}
                     </p>
                 )}
@@ -383,7 +383,11 @@ export default function SuggestionsPage() {
                 </Button>
             </div>
 
-            {error && <p className='text-destructive text-sm'>{error}</p>}
+            {error && (
+                <p role='alert' className='text-destructive text-sm'>
+                    {error}
+                </p>
+            )}
 
             {suggestions.length === 0 && activeFilters.length === 0 ? (
                 <div className='flex flex-col items-center justify-center gap-3 py-16 text-center'>
