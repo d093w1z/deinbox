@@ -1,5 +1,7 @@
 'use client';
 
+import { ListSkeleton } from '@/components/list-skeleton';
+
 import { runBulkAction } from '@/lib/bulk-action-client';
 import { formatBytes } from '@/lib/format-bytes';
 import { Badge } from '@/components/ui/badge';
@@ -14,7 +16,7 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { NoSyncedData } from '@/components/no-synced-data';
-import { IconArchive, IconLoader, IconTrash } from '@tabler/icons-react';
+import { IconArchive, IconTrash } from '@tabler/icons-react';
 import { useSession } from 'next-auth/react';
 import { redirect } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -81,12 +83,7 @@ export default function CategoryGroupsPage() {
     };
 
     if (loading) {
-        return (
-            <div className='text-muted-foreground flex items-center justify-center gap-2 py-20 text-sm'>
-                <IconLoader className='size-4 animate-spin' />
-                Loading categories…
-            </div>
-        );
+        return <ListSkeleton label='Loading categories…' />;
     }
 
     if (error) {

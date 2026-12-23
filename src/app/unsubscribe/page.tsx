@@ -122,7 +122,10 @@ export default function UnsubscribePage() {
 
     if (loading) {
         return (
-            <div className='flex flex-col items-center justify-center gap-3 py-20'>
+            <div
+                role='status'
+                className='flex flex-col items-center justify-center gap-3 py-20'
+            >
                 <IconLoader className='text-muted-foreground size-8 animate-spin' />
                 <p className='text-muted-foreground text-sm'>
                     Scanning promotional emails for unsubscribe links…

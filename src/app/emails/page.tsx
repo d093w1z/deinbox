@@ -1,5 +1,7 @@
 'use client';
 
+import { ListSkeleton } from '@/components/list-skeleton';
+
 import { EmailTable } from '@/components/email-table';
 import { NoSyncedData } from '@/components/no-synced-data';
 import { Badge } from '@/components/ui/badge';
@@ -27,12 +29,7 @@ import {
 import type { BulkFilter } from '@/lib/bulk-action-schema';
 import { EmailSchema } from '@/types/EmailSchema';
 import type { PaginationState, SortingState } from '@tanstack/react-table';
-import {
-    IconHelpCircle,
-    IconLoader,
-    IconSearch,
-    IconX,
-} from '@tabler/icons-react';
+import { IconHelpCircle, IconSearch, IconX } from '@tabler/icons-react';
 import { useSession } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { redirect } from 'next/navigation';
@@ -437,10 +434,7 @@ export default function EmailsPage() {
             )}
 
             {loading ? (
-                <div className='text-muted-foreground flex items-center justify-center gap-2 py-16 text-sm'>
-                    <IconLoader className='size-4 animate-spin' />
-                    Loading emails…
-                </div>
+                <ListSkeleton label='Loading emails…' />
             ) : emails.length === 0 ? (
                 <p className='text-muted-foreground px-4 py-16 text-center text-sm lg:px-6'>
                     No emails match these filters.
