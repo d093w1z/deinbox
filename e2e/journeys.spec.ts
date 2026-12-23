@@ -154,6 +154,20 @@ test.describe('signed in', () => {
         expect(messages.news0.labels).toContain('UNREAD');
     });
 
+    test('shows emails as cards on a narrow screen', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 800 });
+        await page.goto('/emails');
+        await expect(page.getByText('303 emails')).toBeVisible();
+        await expect(page.getByRole('table')).toBeHidden();
+
+        await page
+            .getByRole('listitem')
+            .first()
+            .getByRole('checkbox', { name: 'Select row' })
+            .click();
+        await expect(page.getByText('1 selected')).toBeVisible();
+    });
+
     test('creates a rule, previews it and runs it with undo', async ({
         page,
         request,

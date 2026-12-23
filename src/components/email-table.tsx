@@ -289,11 +289,56 @@ function buildColumns(
     ];
 }
 
-// Columns dropped on narrow screens; the subject keeps its unread weight and
-// the actions menu still offers archive and delete.
-const WIDE_ONLY = new Set(['category', 'isUnread', 'size', 'hasAttachment']);
-const wideOnly = (id: string) =>
-    WIDE_ONLY.has(id) ? 'hidden md:table-cell' : '';
+// Below md the list is shown as cards. They reuse the table's own cells for
+// the checkbox, the sender (which opens the details drawer) and the menu.
+function EmailCard({ row }: { row: Row<Email> }) {
+    const cell = (id: string) => {
+        const c = row.getVisibleCells().find((c) => c.column.id === id);
+        return c ? flexRender(c.column.columnDef.cell, c.getContext()) : null;
+    };
+    const email = row.original;
+    return (
+        <li
+            data-state={row.getIsSelected() && 'selected'}
+            className='data-[state=selected]:bg-muted flex items-start gap-3 p-3'
+        >
+            <div className='pt-2.5'>{cell('select')}</div>
+            <div className='min-w-0 flex-1'>
+                <div className='flex items-center justify-between gap-2'>
+                    <div className='min-w-0 truncate text-sm'>
+                        {cell('from')}
+                    </div>
+                    <span className='text-muted-foreground shrink-0 text-xs'>
+                        {new Date(email.date).toLocaleDateString('en-US')}
+                    </span>
+                </div>
+                <p
+                    className={`truncate text-sm ${email.isUnread ? 'font-semibold' : ''}`}
+                >
+                    {email.subject || '(No subject)'}
+                </p>
+                {email.snippet && (
+                    <p className='text-muted-foreground line-clamp-2 text-xs'>
+                        {email.snippet}
+                    </p>
+                )}
+                <div className='text-muted-foreground mt-1.5 flex items-center gap-2 text-xs'>
+                    <Badge variant='outline' className='px-1.5 capitalize'>
+                        {email.category}
+                    </Badge>
+                    {email.hasAttachment && (
+                        <IconPaperclip
+                            className='size-3.5'
+                            aria-label='Has attachment'
+                        />
+                    )}
+                    <span>{(email.size / 1024).toFixed(1)} KB</span>
+                </div>
+            </div>
+            <div className='pt-0.5'>{cell('actions')}</div>
+        </li>
+    );
+}
 
 function EmailRow({ row, isCursor }: { row: Row<Email>; isCursor: boolean }) {
     return (
@@ -304,7 +349,7 @@ function EmailRow({ row, isCursor }: { row: Row<Email>; isCursor: boolean }) {
             className='data-[cursor=true]:shadow-[inset_3px_0_0_0_var(--primary)]'
         >
             {row.getVisibleCells().map((cell) => (
-                <TableCell key={cell.id} className={wideOnly(cell.column.id)}>
+                <TableCell key={cell.id}>
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                 </TableCell>
             ))}
@@ -636,10 +681,10 @@ export function EmailTable({
                         </TabsList>
                     </>
                 )}
-                <div className='ml-auto flex items-center gap-2'>
+                <div className='ml-auto flex flex-wrap items-center justify-end gap-2'>
                     {selectedCount > 0 && (
                         <>
-                            <span className='text-muted-foreground mr-1 text-sm tabular-nums'>
+                            <span className='text-muted-foreground mr-1 text-sm whitespace-nowrap tabular-nums'>
                                 {selectedCount.toLocaleString('en-US')} selected
                             </span>
                             <Button
@@ -709,7 +754,11 @@ export function EmailTable({
                     )}
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <Button variant='outline' size='sm'>
+                            <Button
+                                variant='outline'
+                                size='sm'
+                                className='hidden md:inline-flex'
+                            >
                                 <IconLayoutColumns />
                                 <span className='hidden lg:inline'>
                                     Customize Columns
@@ -782,7 +831,20 @@ export function EmailTable({
                         )}
                     </div>
                 )}
-                <div className='overflow-hidden rounded-lg border'>
+                <ul className='divide-y rounded-lg border md:hidden'>
+                    {table.getRowModel().rows.length ? (
+                        table
+                            .getRowModel()
+                            .rows.map((row) => (
+                                <EmailCard key={row.id} row={row} />
+                            ))
+                    ) : (
+                        <li className='text-muted-foreground p-6 text-center text-sm'>
+                            No results.
+                        </li>
+                    )}
+                </ul>
+                <div className='hidden overflow-hidden rounded-lg border md:block'>
                     <Table>
                         <TableHeader className='bg-muted sticky top-0 z-10'>
                             {table.getHeaderGroups().map((headerGroup) => (
@@ -791,9 +853,6 @@ export function EmailTable({
                                         <TableHead
                                             key={header.id}
                                             colSpan={header.colSpan}
-                                            className={wideOnly(
-                                                header.column.id,
-                                            )}
                                         >
                                             {header.isPlaceholder
                                                 ? null
