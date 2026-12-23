@@ -4,6 +4,7 @@ export const UI_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
     UNAUTHORIZED: 'Please sign in again.',
     TOKEN_EXPIRED: 'Your session expired. Reconnecting to Google.',
     GMAIL_RATE_LIMITED: 'Too many Gmail requests. Please wait a minute.',
+    RATE_LIMITED: 'Too many requests. Please wait a minute.',
     GMAIL_UPSTREAM_DOWN: 'Gmail is temporarily unavailable.',
     GMAIL_BAD_QUERY: 'Invalid email search query.',
     CACHE_FAILURE: 'Temporary server issue.',

@@ -1,3 +1,4 @@
+import { rateLimit } from '@/lib/rate-limit';
 import { getUserId } from '@/lib/user-id';
 import { handleApiError } from '@/app/api/_utils/handle-api-error';
 import { applyBulkAction } from '@/lib/apply-bulk-action';
@@ -14,6 +15,8 @@ export async function POST(req: NextRequest) {
     if (!session?.user?.email) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const limited = await rateLimit(session.user.email, 'bulkAction');
+    if (limited) return limited;
 
     const parsed = BulkActionSchema.safeParse(
         await req.json().catch(() => null),

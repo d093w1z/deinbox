@@ -1,3 +1,4 @@
+import { rateLimit } from '@/lib/rate-limit';
 import { authOptions } from '@/lib/auth';
 import { getGmailService } from '@/lib/gmail';
 import { sendOneClickUnsubscribe } from '@/lib/unsubscribe';
@@ -16,6 +17,8 @@ export async function GET(_req: NextRequest) {
     if (!session?.user?.email) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const limited = await rateLimit(session.user.email, 'unsubscribeScan');
+    if (limited) return limited;
 
     try {
         const gmail = await getGmailService();
@@ -32,6 +35,8 @@ export async function POST(req: NextRequest) {
     if (!session?.user?.email) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const limited = await rateLimit(session.user.email, 'unsubscribe');
+    if (limited) return limited;
 
     const body = UnsubscribeRequestSchema.safeParse(
         await req.json().catch(() => null),

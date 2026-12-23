@@ -80,6 +80,24 @@ export function getCacheService() {
             }
         },
 
+        // Counts a hit in a window that expires by itself. Null when Redis
+        // is down, so callers can let the request through.
+        async countHit(key: string, windowSeconds: number) {
+            if (!redis.isReady) return null;
+
+            try {
+                const [count] = await redis
+                    .multi()
+                    .incr(key)
+                    .expire(key, windowSeconds, 'NX')
+                    .exec();
+                return Number(count);
+            } catch (err) {
+                console.error('Redis INCR error:', err);
+                return null;
+            }
+        },
+
         async invalidateUserCache(email: string): Promise<void> {
             if (!redis.isReady) return;
 

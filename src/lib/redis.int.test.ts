@@ -41,3 +41,28 @@ describe('cache', () => {
         expect(await cache.get(abob)).toBe(1);
     });
 });
+
+describe('rate limit', () => {
+    it('refuses requests over the limit, per user', async () => {
+        await waitUntilCaching();
+        const { LIMITS, rateLimit } = await import('./rate-limit');
+
+        for (let i = 0; i < LIMITS.unsubscribeScan; i++) {
+            expect(
+                await rateLimit('rl@example.com', 'unsubscribeScan'),
+            ).toBeNull();
+        }
+        const refused = await rateLimit('rl@example.com', 'unsubscribeScan');
+        expect(refused?.status).toBe(429);
+        expect(Number(refused?.headers.get('Retry-After'))).toBeGreaterThan(0);
+        expect(
+            await rateLimit('other@example.com', 'unsubscribeScan'),
+        ).toBeNull();
+
+        // Clearing the user's cache does not reset the counter.
+        await cache.invalidateUserCache('rl@example.com');
+        expect(
+            (await rateLimit('rl@example.com', 'unsubscribeScan'))?.status,
+        ).toBe(429);
+    });
+});
